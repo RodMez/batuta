@@ -72,7 +72,8 @@ describe("captura cruda con claude falso", () => {
         destinoDir: destino,
       });
       expect(res.exito).toBe(true);
-      expect(res.dirTmp).toBeNull();
+      expect(res.conservado).toBe(false);
+      expect(existsSync(res.dirTmp)).toBe(false);
       expect(res.rutaLog).toBeNull();
 
       const guardado = JSON.parse(await readFile(res.rutaArchivo, "utf8")) as {
@@ -108,12 +109,12 @@ describe("captura cruda con claude falso", () => {
         destinoDir: destino,
       });
       expect(res.exito).toBe(false);
-      expect(res.dirTmp).not.toBeNull();
+      expect(res.conservado).toBe(true);
       expect(res.rutaLog).not.toBeNull();
       // El directorio temporal sigue en disco con el log y el repo.
-      expect(existsSync(res.dirTmp!)).toBe(true);
+      expect(existsSync(res.dirTmp)).toBe(true);
       expect(existsSync(res.rutaLog!)).toBe(true);
-      expect(existsSync(join(res.dirTmp!, "README.md"))).toBe(true);
+      expect(existsSync(join(res.dirTmp, "README.md"))).toBe(true);
       const log = await readFile(res.rutaLog!, "utf8");
       expect(log).toContain("esto no es json");
       // El JSON de la captura también guarda la salida cruda.
@@ -124,7 +125,7 @@ describe("captura cruda con claude falso", () => {
       expect(guardado.salida.salidaEstandar).toBe("esto no es json {{{");
       expect(guardado.interpretacion.exito).toBe(false);
       expect(guardado.interpretacion.motivoFallo).toBe("salida_invalida");
-      await rm(res.dirTmp!, { recursive: true, force: true });
+      await rm(res.dirTmp, { recursive: true, force: true });
     } finally {
       await rm(destino, { recursive: true, force: true });
     }

@@ -58,8 +58,10 @@ export interface ResultadoCapturaCruda {
   rutaArchivo: string;
   /** Verdadero si la salida se interpretó correctamente. */
   exito: boolean;
-  /** Directorio temporal conservado (solo ante fallo) o null si se borró. */
-  dirTmp: string | null;
+  /** Directorio temporal usado (conservado solo ante fallo). */
+  dirTmp: string;
+  /** Verdadero si el temporal se conservó (fallo) y falso si se borró. */
+  conservado: boolean;
   /** Ruta del log dentro del temporal (solo ante fallo). */
   rutaLog: string | null;
   invocacion: LlamadaCaptura;
@@ -164,6 +166,7 @@ export async function ejecutarCapturaCruda(
         rutaArchivo,
         exito: false,
         dirTmp: tmpRepo,
+        conservado: true,
         rutaLog,
         invocacion,
         salida,
@@ -174,7 +177,8 @@ export async function ejecutarCapturaCruda(
     return {
       rutaArchivo,
       exito: true,
-      dirTmp: null,
+      dirTmp: tmpRepo,
+      conservado: false,
       rutaLog: null,
       invocacion,
       salida,
