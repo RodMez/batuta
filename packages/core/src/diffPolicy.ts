@@ -278,8 +278,8 @@ export function evaluarDiff(
       }
     }
 
-    // 2. Comprobar archivos permitidos (si la lista está definida)
-    if (archivosPermitidos !== null && archivosPermitidos.size > 0) {
+    // 2. Comprobar archivos permitidos (lista definida y vacía = nada permitido, D2 / C-09)
+    if (archivosPermitidos !== null) {
       const clavePermitida = insensiblePermitidos
         ? rutaNorm.toLowerCase()
         : rutaNorm;

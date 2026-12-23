@@ -284,5 +284,20 @@ describe("Política de diff (CA-8)", () => {
       }),
     ).toHaveLength(1);
   });
+
+  it("WP-08b (C-09): archivosPermitidos vacío equivale a nada permitido y normaliza allowlist", () => {
+    const violaciones = evaluarDiff(
+      [{ ruta: "src/app.ts", lineasAnadidas: 1, lineasEliminadas: 0 }],
+      { archivosPermitidos: [] },
+    );
+    expect(violaciones).toHaveLength(1);
+    expect(violaciones[0]?.tipo).toBe("archivo_no_permitido");
+
+    const ok = evaluarDiff(
+      [{ ruta: "src/a.ts", lineasAnadidas: 1, lineasEliminadas: 0 }],
+      { archivosPermitidos: ["./src\\a.ts"] },
+    );
+    expect(ok).toHaveLength(0);
+  });
 });
 
