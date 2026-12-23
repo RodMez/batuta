@@ -157,6 +157,7 @@ export async function ejecutarSubtarea(
             ? `${continuacionResumen.resumen}\n${continuacionResumen.notas}`
             : undefined,
         },
+        deps.ejecutor,
       );
       // Limpiar archivos obsoletos del intento anterior si esta vez no tocan.
       if (!contextoArchivos.feedbackRutaRel) {

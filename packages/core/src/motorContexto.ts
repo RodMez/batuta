@@ -1,4 +1,5 @@
 import { dirname, join, resolve, isAbsolute } from "node:path";
+import type { EjecutorComandos } from "./commandRunner.js";
 import type { SistemaArchivos } from "./sistema.js";
 import type { Subtask } from "./plan.js";
 
@@ -22,12 +23,14 @@ export interface ResultadoContextoArchivos {
 
 /**
  * Deposita los archivos de contexto en `.batuta/contexto/` dentro del worktree
- * y añade la entrada a `.git/info/exclude` del worktree (ADR 021, Decisión 6).
+ * y añade la entrada al archivo `info/exclude` común de Git (best-effort;
+ * el mecanismo principal de exclusión en commits es el pathspec en git.ts).
  */
 export async function escribirContextoEnWorktree(
   fs: SistemaArchivos,
   worktreeRuta: string,
   datos: ContextoArchivosWorktree,
+  ejecutor?: EjecutorComandos,
 ): Promise<ResultadoContextoArchivos> {
   const dirContexto = join(worktreeRuta, ".batuta", "contexto");
   await fs.crearDir(dirContexto);
@@ -70,8 +73,8 @@ export async function escribirContextoEnWorktree(
     reglasRepoRutaRel = ".batuta/contexto/AGENTS.md";
   }
 
-  // Asegurar exclusión en .git/info/exclude del worktree si es posible
-  await asegurarExcludeWorktree(fs, worktreeRuta);
+  // Asegurar exclusión en info/exclude común de Git si es posible.
+  await asegurarExclusionBatuta(fs, worktreeRuta, ejecutor);
 
   return {
     dirContexto,
@@ -83,34 +86,80 @@ export async function escribirContextoEnWorktree(
 }
 
 /**
- * Añade `.batuta/` y `.batuta/contexto/` a la exclusión local de git del worktree
- * para evitar que git status o un git commit no intencional los incluya.
+ * Resuelve la ruta efectiva de `info/exclude` para un repositorio o worktree.
+ * - Si se inyecta `ejecutor`, consulta `git rev-parse --git-path info/exclude`
+ *   (Git resuelve automáticamente al common-dir en worktrees vinculados).
+ * - En caso contrario (o si falla), lee `.git` con soporte de espacios y sigue
+ *   `commondir` hacia el directorio común cuando exista.
  */
-async function asegurarExcludeWorktree(
+export async function resolverRutaExcludeGit(
   fs: SistemaArchivos,
-  worktreeRuta: string,
-): Promise<void> {
-  const entradas = [".batuta/", ".batuta/contexto/"];
-  try {
-    // Si .git es un archivo (worktree vinculado), lee gitdir
-    const rutaGitArchivo = join(worktreeRuta, ".git");
-    let rutaExclude: string;
+  rutaRepoOWorktree: string,
+  ejecutor?: EjecutorComandos,
+): Promise<string> {
+  if (ejecutor) {
     try {
-      const contenidoGit = await fs.leerArchivo(rutaGitArchivo);
-      const match = contenidoGit.match(/^gitdir:\s*(\S+?)\s*$/m);
-      if (match && match[1]) {
-        const gitdirCrudo = match[1].trim();
-        // gitdir suele ser relativo al worktree: resolver contra worktreeRuta.
-        const gitdirAbs = isAbsolute(gitdirCrudo)
-          ? gitdirCrudo
-          : resolve(worktreeRuta, gitdirCrudo);
-        rutaExclude = join(gitdirAbs, "info", "exclude");
-      } else {
-        rutaExclude = join(worktreeRuta, ".git", "info", "exclude");
+      const res = await ejecutor.ejecutarArgs(
+        "git",
+        ["rev-parse", "--git-path", "info/exclude"],
+        { cwd: rutaRepoOWorktree },
+      );
+      const rutaGit = res.salidaEstandar.trim();
+      if (res.codigoSalida === 0 && rutaGit.length > 0) {
+        return isAbsolute(rutaGit) ? rutaGit : resolve(rutaRepoOWorktree, rutaGit);
       }
     } catch {
-      rutaExclude = join(worktreeRuta, ".git", "info", "exclude");
+      // Continuar con fallback basado en archivos .git / commondir.
     }
+  }
+
+  const rutaGitArchivo = join(rutaRepoOWorktree, ".git");
+  try {
+    const contenidoGit = await fs.leerArchivo(rutaGitArchivo);
+    const match = contenidoGit.match(/^gitdir:\s*(.+?)\s*$/m);
+    if (match && match[1]) {
+      const gitdirCrudo = match[1].trim();
+      const gitdirAbs = isAbsolute(gitdirCrudo)
+        ? gitdirCrudo
+        : resolve(rutaRepoOWorktree, gitdirCrudo);
+      try {
+        const commondirCrudo = (
+          await fs.leerArchivo(join(gitdirAbs, "commondir"))
+        ).trim();
+        if (commondirCrudo.length > 0) {
+          const commonDirAbs = isAbsolute(commondirCrudo)
+            ? commondirCrudo
+            : resolve(gitdirAbs, commondirCrudo);
+          return join(commonDirAbs, "info", "exclude");
+        }
+      } catch {
+        // Sin commondir (por ejemplo, submódulo): usar gitdirAbs.
+      }
+      return join(gitdirAbs, "info", "exclude");
+    }
+  } catch {
+    // .git es un directorio normal o no existe.
+  }
+
+  return join(rutaRepoOWorktree, ".git", "info", "exclude");
+}
+
+/**
+ * Añade de forma idempotente las entradas indicadas al archivo `info/exclude`
+ * común de Git (best-effort para no bloquear entornos simulados).
+ */
+export async function asegurarExclusionBatuta(
+  fs: SistemaArchivos,
+  rutaRepoOWorktree: string,
+  ejecutor?: EjecutorComandos,
+  entradas: readonly string[] = [".batuta/", ".batuta/contexto/"],
+): Promise<void> {
+  try {
+    const rutaExclude = await resolverRutaExcludeGit(
+      fs,
+      rutaRepoOWorktree,
+      ejecutor,
+    );
 
     let contenidoActual = "";
     try {
@@ -126,9 +175,16 @@ async function asegurarExcludeWorktree(
     const aAgregar = entradas.filter((e) => !lineas.has(e));
     if (aAgregar.length > 0) {
       await fs.crearDir(dirname(rutaExclude));
-      await fs.agregarArchivo(rutaExclude, `\n${aAgregar.join("\n")}\n`);
+      const separador =
+        contenidoActual.length > 0 && !contenidoActual.endsWith("\n")
+          ? "\n"
+          : "";
+      await fs.agregarArchivo(
+        rutaExclude,
+        `${separador}${aAgregar.join("\n")}\n`,
+      );
     }
   } catch {
-    // Si falla o el fs es simulado sin estructura .git, continuar
+    // Best-effort: si falla o el fs es simulado sin estructura .git, continuar.
   }
 }

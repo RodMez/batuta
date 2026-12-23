@@ -221,7 +221,11 @@ export {
   describirSubtarea,
 } from "./motorPrompts.js";
 export type { RutasContextoAgy } from "./motorPrompts.js";
-export { escribirContextoEnWorktree } from "./motorContexto.js";
+export {
+  asegurarExclusionBatuta,
+  escribirContextoEnWorktree,
+  resolverRutaExcludeGit,
+} from "./motorContexto.js";
 export type {
   ContextoArchivosWorktree,
   ResultadoContextoArchivos,
