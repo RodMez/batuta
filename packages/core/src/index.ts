@@ -151,6 +151,12 @@ export type {
   ResultadoGate,
 } from "./gatesRunner.js";
 export {
+  SALIDA_PERSISTIDA_MAX_BYTES,
+  sanitizarPayloadPersistido,
+  sanitizarSalidaPersistida,
+} from "./salidaSegura.js";
+export type { OpcionesSanitizarSalida } from "./salidaSegura.js";
+export {
   coincideRutaProhibida,
   detectarSecretoEnLinea,
   evaluarDiff,
