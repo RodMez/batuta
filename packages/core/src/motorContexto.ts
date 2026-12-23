@@ -85,6 +85,92 @@ export async function escribirContextoEnWorktree(
   };
 }
 
+export interface ContextoArchitectWorktree {
+  brief: string;
+  spec?: string;
+  reglasRepo?: string;
+  feedback?: string;
+  respuestaUsuario?: string;
+}
+
+export interface ResultadoContextoArchitect {
+  dirContexto: string;
+  briefRutaRel: string;
+  specRutaRel?: string;
+  feedbackRutaRel?: string;
+  reglasRepoRutaRel?: string;
+}
+
+/**
+ * Deposita el contexto de solo lectura para `architect` en `.batuta/contexto/`
+ * dentro del worktree (`brief.md` y opcionalmente `spec.md`, `AGENTS.md`, `feedback.md`).
+ */
+export async function escribirContextoArchitectEnWorktree(
+  fs: SistemaArchivos,
+  worktreeRuta: string,
+  datos: ContextoArchitectWorktree,
+  ejecutor?: EjecutorComandos,
+): Promise<ResultadoContextoArchitect> {
+  const dirContexto = join(worktreeRuta, ".batuta", "contexto");
+  await fs.crearDir(dirContexto);
+
+  await fs.escribirArchivo(join(dirContexto, "brief.md"), datos.brief);
+
+  const borrarSiExiste = async (nombre: string): Promise<void> => {
+    try {
+      await fs.borrar(join(dirContexto, nombre));
+    } catch {
+      // Tolerar ENOENT.
+    }
+  };
+
+  let specRutaRel: string | undefined;
+  if (datos.spec && datos.spec.trim().length > 0) {
+    await fs.escribirArchivo(join(dirContexto, "spec.md"), datos.spec);
+    specRutaRel = ".batuta/contexto/spec.md";
+  } else {
+    await borrarSiExiste("spec.md");
+  }
+
+  let reglasRepoRutaRel: string | undefined;
+  if (datos.reglasRepo && datos.reglasRepo.trim().length > 0) {
+    await fs.escribirArchivo(join(dirContexto, "AGENTS.md"), `${datos.reglasRepo}\n`);
+    reglasRepoRutaRel = ".batuta/contexto/AGENTS.md";
+  } else {
+    await borrarSiExiste("AGENTS.md");
+  }
+
+  const bloquesFeedback: string[] = [];
+  if (datos.feedback && datos.feedback.trim().length > 0) {
+    bloquesFeedback.push(`## Error de validación previo\n${datos.feedback}`);
+  }
+  if (datos.respuestaUsuario && datos.respuestaUsuario.trim().length > 0) {
+    bloquesFeedback.push(
+      `## Respuesta a pregunta bloqueante\n${datos.respuestaUsuario}`,
+    );
+  }
+  let feedbackRutaRel: string | undefined;
+  if (bloquesFeedback.length > 0) {
+    await fs.escribirArchivo(
+      join(dirContexto, "feedback.md"),
+      `${bloquesFeedback.join("\n\n")}\n`,
+    );
+    feedbackRutaRel = ".batuta/contexto/feedback.md";
+  } else {
+    await borrarSiExiste("feedback.md");
+  }
+
+  await asegurarExclusionBatuta(fs, worktreeRuta, ejecutor);
+
+  return {
+    dirContexto,
+    briefRutaRel: ".batuta/contexto/brief.md",
+    specRutaRel,
+    feedbackRutaRel,
+    reglasRepoRutaRel,
+  };
+}
+
 /**
  * Resuelve la ruta efectiva de `info/exclude` para un repositorio o worktree.
  * - Si se inyecta `ejecutor`, consulta `git rev-parse --git-path info/exclude`

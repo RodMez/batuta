@@ -236,17 +236,25 @@ export type {
 export { siguientePaso, progresoInicial } from "./motorDecision.js";
 export {
   construirPrompt,
+  construirPromptArchitect,
   construirPromptCortoAgy,
+  construirPromptCortoArchitectAgy,
   describirSubtarea,
 } from "./motorPrompts.js";
-export type { RutasContextoAgy } from "./motorPrompts.js";
+export type {
+  RutasContextoAgy,
+  RutasContextoArchitectAgy,
+} from "./motorPrompts.js";
 export {
   asegurarExclusionBatuta,
+  escribirContextoArchitectEnWorktree,
   escribirContextoEnWorktree,
   resolverRutaExcludeGit,
 } from "./motorContexto.js";
 export type {
+  ContextoArchitectWorktree,
   ContextoArchivosWorktree,
+  ResultadoContextoArchitect,
   ResultadoContextoArchivos,
 } from "./motorContexto.js";
 export {
@@ -276,6 +284,7 @@ export {
   leerConfigRun,
   leerProgreso,
   leerReglasRepo,
+  rutaBrief,
   rutaConfig,
   rutaEspera,
   rutaMotor,
