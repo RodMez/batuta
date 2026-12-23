@@ -16,6 +16,7 @@ import {
 } from "./commandRunner.js";
 import { BatutaConfig } from "./config.js";
 import { ofuscarSecretos } from "./diffPolicy.js";
+import { resolverDentro, sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
 import { formatZodError } from "./validation.js";
 
 /** Motivos de fallo tipados para la ejecución de un agente. */
@@ -480,9 +481,10 @@ export class ClaudeCodeRunner implements AgentRunner {
       contexto.directorioLogs ??
       join(contexto.directorioTrabajo, ".batuta", "runs", contexto.runId ?? "default", "logs");
     await mkdir(dirLogs, { recursive: true });
-    const rutaLog = join(
+    const taskSeguro = sanitizarTaskIdParaArchivo(input.task_id);
+    const rutaLog = resolverDentro(
       dirLogs,
-      `${input.task_id}-${contexto.rol}-${Date.now()}.log`,
+      `${taskSeguro}-${contexto.rol}-${Date.now()}.log`,
     );
 
     // Entorno limpio con variables de modelo permitidas

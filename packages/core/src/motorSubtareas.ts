@@ -32,6 +32,7 @@ import type {
 import { parsePlan } from "./plan.js";
 import type { Subtask } from "./plan.js";
 import { dirRun } from "./runStore.js";
+import { resolverDentro, sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
 import { seleccionarModelo } from "./seleccionModelo.js";
 import { rutaEspera } from "./motorRutas.js";
 
@@ -627,9 +628,11 @@ export async function evaluarExito(
     ejecutor: deps.ejecutor,
     entornoExtra: config.entorno_gates,
   });
-  await deps.fs.crearDir(dirInformes(dirBatuta, runId));
+  const carpetaInformes = dirInformes(dirBatuta, runId);
+  await deps.fs.crearDir(carpetaInformes);
+  const nombreInforme = `gates-${sanitizarTaskIdParaArchivo(subtarea.id)}-intento-${sub.intentos + 1}.json`;
   await deps.fs.escribirArchivo(
-    join(dirInformes(dirBatuta, runId), `gates-${subtarea.id}-intento-${sub.intentos + 1}.json`),
+    resolverDentro(carpetaInformes, nombreInforme),
     JSON.stringify(informe, null, 2),
   );
   for (const gate of informe.gates) {
