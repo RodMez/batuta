@@ -1,4 +1,6 @@
-# Configuración de ejemplo de Batuta usando AntigravityRunner (Hito 8 - ADR 021)
+# Configuración de ejemplo de Batuta usando AntigravityRunner (Hito 8 - ADR 021 / ADR 025)
+# Catálogo verificado en agy 1.6.3 (plan solo-Gemini, sin cuota 3p/Claude):
+# gemini-helium-{low,medium,high,xhigh} y gemini-4-hydrogen-{low,medium,high,xhigh}.
 version_esquema: 1
 proyecto: "."
 # Ejecutor efectivo: también puedes omitirlo si defines runner.tipo.
@@ -13,32 +15,34 @@ runner:
 
 alias_modelos:
   # Sin entrada/salida el preflight avisa "Sin precios" y solo controla por tokens.
-  gemini-low:
-    modelo: "gemini-3.8-flash-low"
+  # Todos los modelos actuales comparten los buckets gemini-5h y gemini-weekly.
+  helium-low:
+    modelo: "gemini-helium-low"
     ventana: 1000000
-  gemini-med:
-    modelo: "gemini-3.8-flash-medium"
+  helium-med:
+    modelo: "gemini-helium-medium"
     ventana: 1000000
-  claude-sonnet:
-    modelo: "claude-sonnet-4-6"
-    ventana: 200000
-  claude-opus:
-    modelo: "claude-opus-4-6-thinking"
-    ventana: 200000
-  gpt-oss:
-    modelo: "gpt-oss-120b-medium"
-    ventana: 128000
+  helium-high:
+    modelo: "gemini-helium-high"
+    ventana: 1000000
+  hydrogen-med:
+    modelo: "gemini-4-hydrogen-medium"
+    ventana: 1000000
+  hydrogen-high:
+    modelo: "gemini-4-hydrogen-high"
+    ventana: 1000000
 
 modelos:
-  scout: "gemini-low"
-  resumenes: "gemini-low"
-  architect: "claude-sonnet"
+  scout: "helium-low"
+  resumenes: "helium-low"
+  architect: "hydrogen-high"
   software-engineer:
-    baja: "gemini-med"
-    media: "claude-sonnet"
-    alta: "claude-opus"
-  debugger: "claude-opus"
-  revisores: "gpt-oss"
+    baja: "helium-med"
+    media: "hydrogen-med"
+    alta: "hydrogen-high"
+  debugger: "hydrogen-high"
+  # Revisión cruzada intra-proveedor (familia opuesta a Hydrogen; ver ADR 025).
+  revisores: "helium-high"
 
 gates:
   - nombre: typecheck
