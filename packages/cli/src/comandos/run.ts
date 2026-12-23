@@ -1,7 +1,7 @@
-import { join } from "node:path";
 import {
   MotorFlujo,
   RunStore,
+  asegurarExclusionBatuta as asegurarExclusionBatutaCore,
   parsePlan,
 } from "@batuta/core";
 import {
@@ -34,28 +34,20 @@ export interface ArgsRun {
 }
 
 /**
- * Asegura `.batuta/` en `.git/info/exclude` para que la carpeta de
- * ejecuciones no ensucie el árbol ni falle la comprobación de limpio.
+ * Asegura `.batuta/` en el archivo `info/exclude` común de Git para que
+ * la carpeta de ejecuciones no ensucie el árbol ni falle la comprobación
+ * de limpio (funciona también cuando `.git` es un archivo).
  */
 export async function asegurarExclusionBatuta(
   entorno: EntornoCLI,
   repoDir: string,
 ): Promise<void> {
-  const ruta = join(repoDir, ".git", "info", "exclude");
-  let contenido = "";
-  try {
-    contenido = await entorno.fs.leerArchivo(ruta);
-  } catch {
-    contenido = "";
-  }
-  const lineas = contenido.split(/\r?\n/);
-  if (lineas.some((l) => l.trim() === ".batuta/")) return;
-  const base = contenido.length > 0 && !contenido.endsWith("\n") ? "\n" : "";
-  try {
-    await entorno.fs.escribirArchivo(ruta, `${contenido}${base}.batuta/\n`);
-  } catch {
-    // Si no se puede escribir (p. ej. sin .git), el preflight lo señalará.
-  }
+  await asegurarExclusionBatutaCore(
+    entorno.fs,
+    repoDir,
+    entorno.ejecutor,
+    [".batuta/"],
+  );
 }
 
 export async function ejecutarRun(

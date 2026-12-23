@@ -38,6 +38,14 @@ class EjecutorMock implements EjecutorComandos {
       bytesDescartadosStderr: respuesta.bytesDescartadosStderr,
     };
   }
+
+  async ejecutarArgs(
+    ejecutable: string,
+    args: readonly string[],
+    opciones?: OpcionesEjecucionComando,
+  ): Promise<ResultadoComando> {
+    return this.ejecutar([ejecutable, ...args].join(" "), opciones);
+  }
 }
 
 describe("ejecutarGates (CA-7)", () => {
@@ -173,5 +181,24 @@ describe("ejecutarGates (CA-7)", () => {
     expect(informe.exito).toBe(true);
     expect(informe.gates).toHaveLength(0);
     expect(ejecutor.llamadas).toHaveLength(0);
+  });
+
+  it("redacta secretos y trunca salidas grandes por defecto en cada gate (C-04)", async () => {
+    const secreto = `sk-${"x".repeat(30)}`;
+    const ejecutor = new EjecutorMock({
+      "npm run lint": {
+        salidaEstandar: `ok ${secreto}\n${"a".repeat(30_000)}`,
+        salidaError: `err ${secreto}`,
+        codigoSalida: 1,
+      },
+    });
+
+    const informe = await ejecutarGates([gatesPiloto[0]!], "/dir", { ejecutor });
+    const g = informe.gates[0]!;
+    expect(g.salida_estandar).not.toContain(secreto);
+    expect(g.salida_estandar).toContain("[REDACTADO]");
+    expect(Buffer.byteLength(g.salida_estandar, "utf8")).toBeLessThanOrEqual(20 * 1024);
+    expect(g.salida_error).not.toContain(secreto);
+    expect(g.salida_error).toContain("[REDACTADO]");
   });
 });

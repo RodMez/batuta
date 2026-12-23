@@ -11,7 +11,7 @@ import { calcularCostoEstimado } from "./agentRunner.js";
 import type { BatutaConfig } from "./config.js";
 import { resolverTipoRunner } from "./config.js";
 import type { CambioArchivo } from "./diffPolicy.js";
-import { evaluarDiff } from "./diffPolicy.js";
+import { evaluarDiff, normalizarRutaDiff } from "./diffPolicy.js";
 import type { ResultadoGate } from "./gatesRunner.js";
 import { crearPayloadGate, ejecutarGates } from "./gatesRunner.js";
 import {
@@ -32,8 +32,20 @@ import type {
 import { parsePlan } from "./plan.js";
 import type { Subtask } from "./plan.js";
 import { dirRun } from "./runStore.js";
+import { resolverDentro, sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
 import { seleccionarModelo } from "./seleccionModelo.js";
 import { rutaEspera } from "./motorRutas.js";
+
+/**
+ * Rutas protegidas por defecto aplicadas siempre por el motor aunque
+ * `config.rutas_prohibidas` esté vacía (ADR 024 / C-09).
+ */
+export const RUTAS_PROTEGIDAS_POR_DEFECTO: readonly string[] = [
+  ".git*",
+  ".github/",
+  "batuta.yaml",
+  ".env*",
+];
 
 export function decidirRolReintento(
   sub: ProgresoSubtarea,
@@ -157,6 +169,7 @@ export async function ejecutarSubtarea(
             ? `${continuacionResumen.resumen}\n${continuacionResumen.notas}`
             : undefined,
         },
+        deps.ejecutor,
       );
       // Limpiar archivos obsoletos del intento anterior si esta vez no tocan.
       if (!contextoArchivos.feedbackRutaRel) {
@@ -536,16 +549,56 @@ export async function evaluarExito(
     paso: subtarea.id,
     payload: { costo_usd: costoUsd, modelo },
   });
-  const cambios: CambioArchivo[] = await deps.git.listarCambios(
-    progreso.worktree.ruta,
-    { commitBase: progreso.worktree.ultimoCommit },
+  let cambios: CambioArchivo[];
+  try {
+    cambios = await deps.git.listarCambios(
+      progreso.worktree.ruta,
+      { commitBase: progreso.worktree.ultimoCommit },
+    );
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
+    return fallarEjecucion(
+      deps,
+      dirBatuta,
+      runId,
+      progreso,
+      `Error de Git al evaluar cambios: ${detalle}`,
+    );
+  }
+  const cambiosReales = cambios.filter((c) => {
+    const norm = normalizarRutaDiff(c.ruta);
+    return norm !== ".batuta/contexto" && !norm.startsWith(".batuta/contexto/");
+  });
+  if (cambiosReales.length === 0) {
+    const fallo: FalloEvaluacion = {
+      tipo: "agente",
+      motivo: "sin_cambios",
+      detalle: "El agente reportó SUCCESS pero el worktree no tiene cambios",
+    };
+    return registrarFalloIntento(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+      sub,
+      fallo,
+      true,
+      { modelo, costoUsd, yaEnVerify: true },
+    );
+  }
+
+  const rutasProhibidas = Array.from(
+    new Set([...RUTAS_PROTEGIDAS_POR_DEFECTO, ...config.rutas_prohibidas]),
   );
-  const violaciones = evaluarDiff(cambios, {
-    rutasProhibidas: config.rutas_prohibidas,
+  const politicaDiff = {
+    rutasProhibidas,
     archivosPermitidos: subtarea.archivos,
     maxLineasDiff: config.limites.lineas_de_diff_max,
     detectarSecretos: true,
-  });
+    plataforma: deps.plataforma ?? process.platform,
+  };
+  const violaciones = evaluarDiff(cambios, politicaDiff);
   if (violaciones.length > 0) {
     await deps.store.agregar(runId, {
       tipo: "gate_ejecutado",
@@ -590,9 +643,11 @@ export async function evaluarExito(
     ejecutor: deps.ejecutor,
     entornoExtra: config.entorno_gates,
   });
-  await deps.fs.crearDir(dirInformes(dirBatuta, runId));
+  const carpetaInformes = dirInformes(dirBatuta, runId);
+  await deps.fs.crearDir(carpetaInformes);
+  const nombreInforme = `gates-${sanitizarTaskIdParaArchivo(subtarea.id)}-intento-${sub.intentos + 1}.json`;
   await deps.fs.escribirArchivo(
-    join(dirInformes(dirBatuta, runId), `gates-${subtarea.id}-intento-${sub.intentos + 1}.json`),
+    resolverDentro(carpetaInformes, nombreInforme),
     JSON.stringify(informe, null, 2),
   );
   for (const gate of informe.gates) {
@@ -623,12 +678,99 @@ export async function evaluarExito(
     );
   }
 
+  // Revalidar el diff tras ejecutar los gates (WP-09 / C-08 / ADR 024).
+  let cambiosPostGates: CambioArchivo[];
+  try {
+    cambiosPostGates = await deps.git.listarCambios(
+      progreso.worktree.ruta,
+      { commitBase: progreso.worktree.ultimoCommit },
+    );
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
+    return fallarEjecucion(
+      deps,
+      dirBatuta,
+      runId,
+      progreso,
+      `Error de Git al revalidar cambios tras gates: ${detalle}`,
+    );
+  }
+  const cambiosRealesPost = cambiosPostGates.filter((c) => {
+    const norm = normalizarRutaDiff(c.ruta);
+    return norm !== ".batuta/contexto" && !norm.startsWith(".batuta/contexto/");
+  });
+  if (cambiosRealesPost.length === 0) {
+    const fallo: FalloEvaluacion = {
+      tipo: "agente",
+      motivo: "sin_cambios",
+      detalle: "Tras ejecutar los gates no quedan cambios en el worktree",
+    };
+    return registrarFalloIntento(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+      sub,
+      fallo,
+      true,
+      { modelo, costoUsd, yaEnVerify: true },
+    );
+  }
+  const violacionesPost = evaluarDiff(cambiosPostGates, politicaDiff);
+  if (violacionesPost.length > 0) {
+    await deps.store.agregar(runId, {
+      tipo: "gate_ejecutado",
+      paso: subtarea.id,
+      payload: {
+        nombre: "politica-diff-post-gates",
+        comando: "politica-diff-post-gates",
+        resultado: "falla",
+        codigo_salida: null,
+        duracion_ms: 0,
+        timeout_vencido: false,
+        violaciones: violacionesPost.map((v) => v.mensaje),
+      },
+    });
+    const fallo: FalloEvaluacion = { tipo: "diff", violaciones: violacionesPost };
+    return registrarFalloIntento(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+      sub,
+      fallo,
+      true,
+      { modelo, costoUsd, yaEnVerify: true },
+    );
+  }
+
   const mensaje = `feat(${subtarea.id}): ${subtarea.titulo}`;
   const resCommit = await deps.git.confirmarSubtarea(
     progreso.worktree.ruta,
     mensaje,
   );
-  const hash = resCommit.hash ?? progreso.worktree.ultimoCommit;
+  if (!resCommit.creado || !resCommit.hash) {
+    const fallo: FalloEvaluacion = {
+      tipo: "agente",
+      motivo: "sin_cambios",
+      detalle:
+        "El agente reportó SUCCESS pero no se creó ningún commit en el worktree",
+    };
+    return registrarFalloIntento(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+      sub,
+      fallo,
+      true,
+      { modelo, costoUsd, yaEnVerify: true },
+    );
+  }
+  const hash = resCommit.hash;
   await deps.store.agregar(runId, {
     tipo: "checkpoint_creado",
     paso: subtarea.id,

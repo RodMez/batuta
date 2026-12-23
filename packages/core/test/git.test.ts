@@ -5,9 +5,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   compararVersiones,
+  detectarSecretoEnLinea,
   evaluarDiff,
   ModuloGitReal,
+  parsearLineasAnadidasDiff,
   VERSION_MINIMA_GIT,
+  type EjecutorComandos,
+  type OpcionesEjecucionComando,
+  type ResultadoComando,
 } from "../src/index.js";
 import { EjecutorComandosReal } from "../src/commandRunner.js";
 
@@ -581,6 +586,228 @@ describe("ModuloGitReal", () => {
       expect(archivo?.lineasAnadidas).toBe(2);
 
       await git.eliminarWorktree(info.ruta);
+    });
+  });
+
+  describe("fallo cerrado en listarCambios y confirmarSubtarea (C-03)", () => {
+    function crearEjecutorMockGit(
+      responder: (args: readonly string[]) => Partial<ResultadoComando>,
+    ): EjecutorComandos {
+      return {
+        async ejecutar(
+          _comando: string,
+          _opciones?: OpcionesEjecucionComando,
+        ): Promise<ResultadoComando> {
+          throw new Error("No esperado ejecutar con shell");
+        },
+        async ejecutarArgs(
+          _ejecutable: string,
+          args: readonly string[],
+        ): Promise<ResultadoComando> {
+          const r = responder(args);
+          return {
+            codigoSalida: r.codigoSalida ?? 0,
+            salidaEstandar: r.salidaEstandar ?? "",
+            salidaError: r.salidaError ?? "",
+            duracionMs: r.duracionMs ?? 1,
+            timeoutVencido: r.timeoutVencido ?? false,
+          };
+        },
+      };
+    }
+
+    it("listarCambios rechaza en un repo real si commitBase no existe (código 128)", { timeout: 60000 }, async () => {
+      const { repoDir, git } = await crearRepoTemporal("c03-ref");
+      await expect(
+        git.listarCambios(repoDir, { commitBase: "refs/heads/no-existe" }),
+      ).rejects.toThrow(/git diff --numstat.*128/i);
+    });
+
+    it("listarCambios falla cerrado si numstat, diff -U0 o status devuelven código != 0", async () => {
+      const casos: Array<{
+        nombre: string;
+        stderr: string;
+        coincide: (args: readonly string[]) => boolean;
+        esperado: RegExp;
+      }> = [
+        {
+          nombre: "diff --numstat",
+          stderr: "fallo numstat",
+          coincide: (args) => args.includes("--numstat"),
+          esperado: /diff --numstat.*128.*fallo numstat/i,
+        },
+        {
+          nombre: "diff -U0",
+          stderr: "fallo diff",
+          coincide: (args) => args.includes("-U0"),
+          esperado: /diff -U0.*128.*fallo diff/i,
+        },
+        {
+          nombre: "status",
+          stderr: "fallo status",
+          coincide: (args) => args.includes("status"),
+          esperado: /status.*128.*fallo status/i,
+        },
+      ];
+
+      for (const caso of casos) {
+        const git = new ModuloGitReal(
+          crearEjecutorMockGit((args) => {
+            if (caso.coincide(args)) {
+              return {
+                codigoSalida: 128,
+                salidaError: caso.stderr,
+              };
+            }
+            return { codigoSalida: 0, salidaEstandar: "" };
+          }),
+        );
+        await expect(git.listarCambios(".")).rejects.toThrow(caso.esperado);
+      }
+    });
+
+    it("confirmarSubtarea falla cerrado si diff --cached --quiet devuelve > 1 o rev-parse HEAD != 0", async () => {
+      const dirWt = await mkdtemp(join(tmpdir(), "batuta-git-c03-wt-"));
+      directoriosLimpieza.push(() => rm(dirWt, { recursive: true, force: true }));
+
+      const responderBase = (args: readonly string[]): Partial<ResultadoComando> => {
+        if (args.includes("--git-common-dir")) {
+          return { salidaEstandar: "/repo/.git\n" };
+        }
+        if (args.includes("--git-dir")) {
+          return { salidaEstandar: "/repo/.git/worktrees/run-1\n" };
+        }
+        if (args.includes("--show-current")) {
+          return { salidaEstandar: "batuta/run-1\n" };
+        }
+        return { codigoSalida: 0, salidaEstandar: "" };
+      };
+
+      const gitDiffError = new ModuloGitReal(
+        crearEjecutorMockGit((args) => {
+          if (args.includes("--cached") && args.includes("--quiet")) {
+            return { codigoSalida: 128, salidaError: "index corrupto" };
+          }
+          return responderBase(args);
+        }),
+      );
+      await expect(
+        gitDiffError.confirmarSubtarea(dirWt, "msg"),
+      ).rejects.toThrow(/diff --cached --quiet.*128.*index corrupto/i);
+
+      const gitHeadError = new ModuloGitReal(
+        crearEjecutorMockGit((args) => {
+          if (args.includes("--cached") && args.includes("--quiet")) {
+            return { codigoSalida: 1 };
+          }
+          if (args.includes("rev-parse") && args.includes("HEAD")) {
+            return { codigoSalida: 128, salidaError: "HEAD invalido" };
+          }
+          return responderBase(args);
+        }),
+      );
+      await expect(
+        gitHeadError.confirmarSubtarea(dirWt, "msg"),
+      ).rejects.toThrow(/rev-parse HEAD.*128.*HEAD invalido/i);
+    });
+  });
+
+  describe("exclusión de .batuta en confirmarSubtarea (C-02)", () => {
+    it("no incluye .batuta/contexto/ en el commit aunque no esté en info/exclude y funciona en rutas con espacios", { timeout: 60000 }, async () => {
+      const baseDir = await mkdtemp(join(tmpdir(), "batuta git c02 "));
+      const repoDir = join(baseDir, "mi repo");
+      await mkdir(repoDir, { recursive: true });
+
+      const ejecutor = new EjecutorComandosReal();
+      await ejecutor.ejecutarArgs("git", ["init", "-b", "main"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["config", "core.autocrlf", "false"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["config", "user.name", "Test"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["config", "user.email", "t@example.com"], { cwd: repoDir });
+      await writeFile(join(repoDir, "README.md"), "# base\n", "utf8");
+      await ejecutor.ejecutarArgs("git", ["add", "README.md"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["commit", "-m", "init"], { cwd: repoDir });
+
+      directoriosLimpieza.push(async () => {
+        await ejecutor.ejecutarArgs("git", ["worktree", "prune"], { cwd: repoDir }).catch(() => undefined);
+        await rm(baseDir, { recursive: true, force: true }).catch(() => undefined);
+      });
+
+      const git = new ModuloGitReal(ejecutor);
+      const info = await git.crearWorktree(repoDir, "run-c02");
+
+      // 1. Solo .batuta/contexto/ modificado: no debe crear commit
+      await mkdir(join(info.ruta, ".batuta", "contexto"), { recursive: true });
+      await writeFile(join(info.ruta, ".batuta", "contexto", "spec.md"), "# spec\n", "utf8");
+      const resSoloBatuta = await git.confirmarSubtarea(info.ruta, "solo contexto");
+      expect(resSoloBatuta.creado).toBe(false);
+
+      // 2. Cambio real + .batuta/contexto/: el commit solo incluye cambio real
+      await writeFile(join(info.ruta, "src.txt"), "cambio real\n", "utf8");
+      const resMixto = await git.confirmarSubtarea(info.ruta, "feat: cambio real");
+      expect(resMixto.creado).toBe(true);
+
+      const resShow = await ejecutor.ejecutarArgs(
+        "git",
+        ["show", "--stat", "--name-only", "--pretty=format:", "HEAD"],
+        { cwd: info.ruta },
+      );
+      const archivos = resShow.salidaEstandar
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+      expect(archivos).toEqual(["src.txt"]);
+
+      await git.eliminarWorktree(info.ruta);
+    });
+  });
+
+  describe("parsearLineasAnadidasDiff robusto por hunks (WP-04 / C-05)", () => {
+    it("no descarta líneas añadidas que empiezan por ++ ni se confunde con ++ b/falso.ts", () => {
+      const token = `ghp_${"A".repeat(36)}`;
+      const diff = [
+        "diff --git a/src/real.ts b/src/real.ts",
+        "index 1111111..2222222 100644",
+        "--- a/src/real.ts",
+        "+++ b/src/real.ts",
+        "@@ -1,0 +1,3 @@",
+        `+++${token}`,
+        "+++ b/falso.ts",
+        "++++otra",
+      ].join("\n");
+
+      const mapa = parsearLineasAnadidasDiff(diff);
+      expect(mapa.has("falso.ts")).toBe(false);
+      const lineas = mapa.get("src/real.ts") ?? [];
+      expect(lineas).toEqual([`++${token}`, "++ b/falso.ts", "+++otra"]);
+      expect(detectarSecretoEnLinea(lineas[0]!)).toMatch(/GitHub/i);
+    });
+
+    it("desescapa rutas entrecomilladas al estilo C (comillas, barra y octales UTF-8) y maneja /dev/null y TAB", () => {
+      const diff = [
+        'diff --git "a/dir/mi \\"a\\" \\303\\261.ts" "b/dir/mi \\"a\\" \\303\\261.ts"',
+        "new file mode 100644",
+        "--- /dev/null",
+        '+++ "b/dir/mi \\"a\\" \\303\\261.ts"',
+        "@@ -0,0 +1 @@",
+        "+hola",
+        "diff --git a/con espacio.ts b/con espacio.ts",
+        "--- a/con espacio.ts\t",
+        "+++ b/con espacio.ts\t",
+        "@@ -0,0 +1,1 @@",
+        "+mundo",
+        "\\ No newline at end of file",
+        "diff --git a/borrado.ts b/borrado.ts",
+        "deleted file mode 100644",
+        "--- a/borrado.ts",
+        "+++ /dev/null",
+        "@@ -1 +0,0 @@",
+        "-adios",
+      ].join("\n");
+
+      const mapa = parsearLineasAnadidasDiff(diff);
+      expect(mapa.get('dir/mi "a" ñ.ts')).toEqual(["hola"]);
+      expect(mapa.get("con espacio.ts")).toEqual(["mundo"]);
+      expect(mapa.has("borrado.ts")).toBe(false);
     });
   });
 });

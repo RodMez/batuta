@@ -161,7 +161,7 @@ describe("motor puertas y reintentos", () => {
 
   it("CA-3 pausas, reanudación, cambio de spec y rechazo", async () => {
     const { base, repoDir } = await crearRepo();
-    const runner = new RunnerGuionado(async (_n, input, contexto) => {
+    const runner = new RunnerGuionado(async (_n, _input, contexto) => {
       await writeFile(join(contexto.directorioTrabajo, "a.txt"), "ok\n", "utf8");
       return resultadoExito("hecho", ["a.txt"]);
     });

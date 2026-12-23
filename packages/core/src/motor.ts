@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { BatutaConfig } from "./config.js";
 import { parsePlan } from "./plan.js";
 import { dirRun } from "./runStore.js";
+import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 import {
   aprobarPuerta,
   limpiarWorktree,
@@ -135,19 +136,22 @@ export class MotorFlujo {
         entornoExtra: config.entorno_gates,
         shell: true,
       });
-      lineas.push(`$ ${comando}\nexit=${res.codigoSalida}\n${res.salidaEstandar}\n${res.salidaError}`);
+      const stdoutSano = sanitizarSalidaPersistida(res.salidaEstandar);
+      const stderrSano = sanitizarSalidaPersistida(res.salidaError);
+      lineas.push(`$ ${comando}\nexit=${res.codigoSalida}\n${stdoutSano}\n${stderrSano}`);
       if (res.codigoSalida !== 0 || res.timeoutVencido) {
-        const salida = `${res.salidaEstandar}\n${res.salidaError}`.trim();
+        const salida = `${stdoutSano}\n${stderrSano}`.trim();
         const ultimas = salida.split(/\r?\n/).slice(-20).join("\n");
         await this.deps.fs.crearDir(dirInformes(dirBatuta, runId));
         await this.deps.fs.escribirArchivo(
           join(dirInformes(dirBatuta, runId), "preparacion.log"),
           lineas.join("\n"),
         );
-        const detalle =
+        const detalle = sanitizarSalidaPersistida(
           `El comando de preparación "${comando}" falló` +
-          (res.timeoutVencido ? " por timeout" : ` con código ${res.codigoSalida}`) +
-          (ultimas.length > 0 ? `:\n${ultimas}` : " sin salida.");
+            (res.timeoutVencido ? " por timeout" : ` con código ${res.codigoSalida}`) +
+            (ultimas.length > 0 ? `:\n${ultimas}` : " sin salida."),
+        );
         return { comando, codigoSalida: res.codigoSalida, detalle };
       }
     }

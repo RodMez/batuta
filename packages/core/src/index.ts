@@ -151,6 +151,12 @@ export type {
   ResultadoGate,
 } from "./gatesRunner.js";
 export {
+  SALIDA_PERSISTIDA_MAX_BYTES,
+  sanitizarPayloadPersistido,
+  sanitizarSalidaPersistida,
+} from "./salidaSegura.js";
+export type { OpcionesSanitizarSalida } from "./salidaSegura.js";
+export {
   coincideRutaProhibida,
   detectarSecretoEnLinea,
   evaluarDiff,
@@ -221,7 +227,11 @@ export {
   describirSubtarea,
 } from "./motorPrompts.js";
 export type { RutasContextoAgy } from "./motorPrompts.js";
-export { escribirContextoEnWorktree } from "./motorContexto.js";
+export {
+  asegurarExclusionBatuta,
+  escribirContextoEnWorktree,
+  resolverRutaExcludeGit,
+} from "./motorContexto.js";
 export type {
   ContextoArchivosWorktree,
   ResultadoContextoArchivos,
@@ -283,12 +293,15 @@ export type {
   UsoAgente,
 } from "./agentRunner.js";
 export {
+  resolverDentro,
+  sanitizarTaskIdParaArchivo,
+} from "./rutasSeguras.js";
+export {
   AntigravityRunner,
   construirEntornoSesionAgy,
   esWorktreeValido,
   LIMITE_LONGITUD_PROMPT_AGY,
   obtenerVariablesSesionAgy,
-  sanitizarTaskIdParaArchivo,
   VARIABLES_ENTORNO_AGY,
 } from "./antigravityRunner.js";
 export type {

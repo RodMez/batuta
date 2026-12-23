@@ -13,9 +13,10 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --build",
+    "typecheck:test": "tsc -p packages/core/tsconfig.test.json --noEmit && tsc -p packages/cli/tsconfig.test.json --noEmit",
     "test": "vitest run",
     "build": "tsc --build",
-    "verify": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "verify": "npm run lint && npm run typecheck && npm run typecheck:test && npm run test && npm run build",
     "capturar-claude": "npm run build && node packages/core/scripts/capturar-claude.js"
   },
   "devDependencies": {

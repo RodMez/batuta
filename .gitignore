@@ -9,3 +9,6 @@ batuta-contexto/
 auditoria-batuta.txt
 auditoria-completa.txt
 correciones.py
+.vscode
+repomix-output.xml
+repomix-src.xml

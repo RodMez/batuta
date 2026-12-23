@@ -24,9 +24,11 @@ describe("Validación de configuración de ejemplo para Antigravity", () => {
     expect(config.runner?.tipo).toBe("antigravity");
     expect(config.runner?.bin_path).toBe("agy");
     expect(config.runner?.umbral_cuota).toBe(0.05);
-    expect(config.alias_modelos["gemini-low"].modelo).toBe("gemini-3.8-flash-low");
-    expect(config.alias_modelos["claude-sonnet"].modelo).toBe("claude-sonnet-4-6");
-    expect(config.modelos.scout).toBe("gemini-low");
+    expect(config.alias_modelos["helium-low"]?.modelo).toBe("gemini-helium-low");
+    expect(config.alias_modelos["hydrogen-high"]?.modelo).toBe("gemini-4-hydrogen-high");
+    expect(config.alias_modelos["helium-high"]?.modelo).toBe("gemini-helium-high");
+    expect(config.modelos.scout).toBe("helium-low");
+    expect(config.modelos.revisores).toBe("helium-high");
   });
 });
 
@@ -34,8 +36,10 @@ describe("Validación de configuración de ejemplo para Antigravity", () => {
 describe.skipIf(!process.env.RUN_REAL_AGY)(
   "Integración real con agy (manual / desatendida condicional)",
   () => {
+    const modeloPrueba = process.env.BATUTA_AGY_MODELO ?? "gemini-4-hydrogen-low";
+
     it(
-      "ejecuta una llamada real con gemini-3.8-flash-low y devuelve structured_output válido",
+      `ejecuta una llamada real con ${modeloPrueba} y devuelve structured_output válido`,
       async () => {
         const dirBase = await mkdtemp(join(tmpdir(), ".batuta-worktree-real-"));
         try {
@@ -97,7 +101,7 @@ describe.skipIf(!process.env.RUN_REAL_AGY)(
           const resultado = await runner.ejecutar(input, {
             directorioTrabajo: dirBase,
             rol: "software-engineer",
-            modelo: "gemini-3.8-flash-low",
+            modelo: modeloPrueba,
             permisos: { soloLectura: false },
             prompt,
           });

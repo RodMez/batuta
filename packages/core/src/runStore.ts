@@ -14,6 +14,7 @@ import type { LecturaRegistro } from "./eventLog.js";
 import type { BatutaEvent, EventType } from "./events.js";
 import { parseEvent, serializeEvent } from "./events.js";
 import { applyEvent, esEstadoTerminal, estadoInicial, rebuildState } from "./reducer.js";
+import { sanitizarPayloadPersistido } from "./salidaSegura.js";
 import { parseRunState, type RunState } from "./state.js";
 import type { Reloj, SistemaArchivos } from "./sistema.js";
 import {
@@ -375,7 +376,7 @@ export class RunStore {
         ts: this.reloj.ahoraIso(),
         paso: nuevo.paso,
         agente: nuevo.agente,
-        payload: nuevo.payload ?? {},
+        payload: sanitizarPayloadPersistido(nuevo.payload ?? {}),
         parent_id: nuevo.parent_id,
         tipo: nuevo.tipo,
       });

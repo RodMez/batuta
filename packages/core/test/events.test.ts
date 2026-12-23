@@ -7,6 +7,7 @@ import {
 } from "../src/index.js";
 
 const EVENTO_VALIDO = {
+  version_esquema: 1,
   id: "evt-001",
   run_id: "RUN-2026-10-09-001",
   ts: "2026-10-09T12:00:00Z",

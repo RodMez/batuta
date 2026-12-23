@@ -142,4 +142,50 @@ describe("plan (CA-1)", () => {
       }),
     ).toThrow(/complejidad/);
   });
+
+  it("WP-07a (C-07): rechaza ids de subtarea peligrosos, con espacios o vacíos", () => {
+    for (const idInvalido of ["../../x", "a/b", "a\\b", "a b", "", ".oculto", "a".repeat(65)]) {
+      expect(() =>
+        parsePlan({
+          subtareas: [
+            {
+              id: idInvalido,
+              titulo: "Una",
+              archivos: ["a.ts"],
+              criterios: ["CA-1"],
+              complejidad: "baja",
+            },
+          ],
+        }),
+      ).toThrow(/subtareas\[0\]\.id|id/i);
+    }
+    const ok = parsePlan({
+      subtareas: [
+        {
+          id: "SUB_01.a-2",
+          titulo: "Válida",
+          archivos: ["a.ts"],
+          criterios: ["CA-1"],
+          complejidad: "baja",
+        },
+      ],
+    });
+    expect(ok.subtareas[0]?.id).toBe("SUB_01.a-2");
+  });
+
+  it("WP-08a (C-09): rechaza subtarea con archivos vacío", () => {
+    expect(() =>
+      parsePlan({
+        subtareas: [
+          {
+            id: "SUB-01",
+            titulo: "Vacia",
+            archivos: [],
+            criterios: ["CA-1"],
+            complejidad: "baja",
+          },
+        ],
+      }),
+    ).toThrow(/archivos/i);
+  });
 });

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   AgentCallContext,
@@ -722,5 +722,64 @@ describe("cargarPlantillaPrompt", () => {
     expect(promptDbg).toContain("NEEDS_INPUT");
     expect(promptDbg).not.toContain("{{informe_fallo}}");
     expect(promptDbg).not.toContain("{{subtarea}}");
+  });
+
+  it("WP-07c (C-07): ClaudeCodeRunner sanitiza task_id hostil y confina el log dentro de dirLogs", async () => {
+    const ejecutorMock: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("No esperado");
+      },
+      ejecutarArgs: async () => ({
+        codigoSalida: 0,
+        salidaEstandar: await readFile(join(FIXTURES_DIR, "exito.json"), "utf8"),
+        salidaError: "",
+        duracionMs: 10,
+        timeoutVencido: false,
+      }),
+    };
+    const runner = new ClaudeCodeRunner(ejecutorMock);
+    const ctx = crearContextoPrueba();
+    const res = await runner.ejecutar(
+      { ...crearInputPrueba(), task_id: "../../escape" },
+      ctx,
+    );
+    const base = resolve(
+      ctx.directorioLogs ??
+        join(ctx.directorioTrabajo, ".batuta", "runs", ctx.runId ?? "default", "logs"),
+    );
+    expect(resolve(res.rutaLog).startsWith(base)).toBe(true);
+    expect(res.rutaLog).not.toContain("..");
+    if (existsSync(res.rutaLog)) {
+      await rm(res.rutaLog, { force: true });
+    }
+  });
+
+  it("WP-10a (C-10): ClaudeCodeRunner falla cerrado si config.variables_modelo está vacío y no inyecta ANTHROPIC_API_KEY", async () => {
+    let invocado = false;
+    const ejecutorMock: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("No esperado");
+      },
+      ejecutarArgs: async () => {
+        invocado = true;
+        throw new Error("No debe invocarse");
+      },
+    };
+    const configVacia = {
+      proyecto: "repo",
+      gates: [{ nombre: "lint", comando: "npm run lint", timeout_seg: 60 }],
+      variables_modelo: [],
+    } as unknown as BatutaConfig;
+
+    const runner = new ClaudeCodeRunner(ejecutorMock, configVacia);
+    const res = await runner.ejecutar(crearInputPrueba(), crearContextoPrueba());
+    expect(res.exito).toBe(false);
+    expect(res.motivoFallo).toBe("error_proceso");
+    expect(invocado).toBe(false);
+    if (existsSync(res.rutaLog)) {
+      const log = await readFile(res.rutaLog, "utf8");
+      expect(log).toMatch(/variables_modelo/i);
+      await rm(res.rutaLog, { force: true });
+    }
   });
 });

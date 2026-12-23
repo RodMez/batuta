@@ -10,10 +10,19 @@ export const TaskComplexitySchema = z.enum(TASK_COMPLEXITIES);
  * Subtarea del plan (sección 3.3): archivos a tocar, criterios asociados
  * y complejidad para elegir el modelo del implementador.
  */
+export const SUBTASK_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
 export const SubtaskSchema = z.strictObject({
-  id: z.string().min(1),
+  id: z
+    .string()
+    .regex(
+      SUBTASK_ID_REGEX,
+      "Id de subtarea inválido: usa solo letras, números, punto, guión o guión bajo (máx. 64 caracteres, empezando por letra o número)",
+    ),
   titulo: z.string().min(1),
-  archivos: z.array(z.string().min(1)),
+  archivos: z
+    .array(z.string().min(1))
+    .min(1, "Debe listar al menos un archivo permitido"),
   criterios: z.array(z.string().min(1)),
   complejidad: TaskComplexitySchema,
   descripcion: z.string().optional(),

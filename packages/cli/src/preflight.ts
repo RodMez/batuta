@@ -270,7 +270,14 @@ export async function ejecutarChequeos(
   const sinDefinir = config.variables_modelo.filter(
     (nombre) => process.env[nombre] === undefined,
   );
-  if (sinDefinir.length > 0) {
+  if (!opciones.simulado && tipoRunner === "claude-code" && config.variables_modelo.length === 0) {
+    chequeos.push({
+      nombre: "variables",
+      estado: "error",
+      detalle:
+        'Configuración explícita requerida: define "variables_modelo" (por ejemplo ["ANTHROPIC_API_KEY"]) para usar el ejecutor "claude-code".',
+    });
+  } else if (sinDefinir.length > 0) {
     chequeos.push({
       nombre: "variables",
       estado: "aviso",
