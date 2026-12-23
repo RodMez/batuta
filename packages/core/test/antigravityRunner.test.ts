@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import {
   AntigravityRunner,
   esWorktreeValido,
@@ -805,6 +805,58 @@ describe("AntigravityRunner (Hito 8 - ADR 021)", () => {
     expect(res.exito).toBe(true);
     expect(res.costoEstimado.desconocido).toBe(false);
     expect(res.costoEstimado.montoUsd).toBeGreaterThan(0);
+  });
+
+  it("escribe el JSON Schema de architect_spec y valida structured_output (Hito 8)", async () => {
+    let contenidoSchema = "";
+    const ejecutorMock: EjecutorComandos = {
+      ejecutarArgs: async (_bin, args) => {
+        const idx = args.indexOf("--json-schema");
+        if (idx >= 0 && args[idx + 1]) {
+          contenidoSchema = await readFile(args[idx + 1]!, "utf8");
+        }
+        return {
+          codigoSalida: 0,
+          salidaEstandar: JSON.stringify({
+            status: "SUCCESS",
+            structured_output: {
+              status: "SUCCESS",
+              summary: "Spec creada",
+              spec_markdown: "# SPEC-001\n",
+              open_questions: [],
+              blocking_question: "",
+            },
+            usage: { input_tokens: 1000, output_tokens: 200 },
+          }),
+          salidaError: "",
+          duracionMs: 25,
+          timeoutVencido: false,
+        };
+      },
+      ejecutar: async () => {
+        throw new Error("No debe llamar");
+      },
+    };
+    const cuotaManagerMock = {
+      verificarCuotaModelo: async () => ({
+        suficiente: true,
+        bucketsBajoUmbral: [],
+        resetTimeMasTardio: null,
+      }),
+    } as unknown as CuotaManager;
+    const runner = new AntigravityRunner(
+      { validarRutaWorktree: false },
+      { ejecutor: ejecutorMock, cuotaManager: cuotaManagerMock },
+    );
+    const res = await runner.ejecutar(INPUT_TEST, {
+      ...CONTEXTO_TEST,
+      rol: "architect",
+      tipoEsquemaSalida: "architect_spec",
+    });
+    expect(res.exito).toBe(true);
+    expect(res.output).toBeNull();
+    expect(contenidoSchema).toContain("spec_markdown");
+    expect((res.structuredOutput as { spec_markdown: string }).spec_markdown).toContain("SPEC-001");
   });
 });
 
