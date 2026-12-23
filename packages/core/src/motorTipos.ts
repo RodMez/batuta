@@ -36,11 +36,12 @@ export type ResultadoMotor =
   | { resultado: "fallida"; runId: string; motivo: string }
   | { resultado: "abortada"; runId: string };
 
-/** Opciones para arrancar una ejecución con spec y plan escritos a mano. */
+/** Opciones para arrancar una ejecución con `brief.md` o con spec y plan escritos a mano. */
 export interface OpcionesIniciar {
   config: BatutaConfig;
-  specContenido: string;
-  planContenido: unknown;
+  briefContenido?: string;
+  specContenido?: string;
+  planContenido?: unknown;
   reglasRepo: string;
   directorioRepo: string;
   dirBatuta: string;
@@ -68,6 +69,7 @@ export interface ProgresoMotor {
   version: 1;
   runId: string;
   inicioIso: string;
+  briefHash?: string;
   specHash: string;
   planHash: string;
   aprobaciones: Record<Puerta, { aprobada: boolean; hash?: string; pendiente?: string }>;
@@ -82,7 +84,12 @@ export interface ProgresoMotor {
   usoPorRol: Record<string, { llamadas: number; tokens: number; usd: number }>;
   gatesFallidosGlobal: string[];
   motivoFallo?: string;
-  esperaEntrada?: { pregunta: string; subtareaId: string };
+  ultimaRespuestaArchitect?: string;
+  esperaEntrada?: {
+    pregunta: string;
+    subtareaId?: string;
+    retomarEn?: import("./state.js").RunStatus;
+  };
   pausaCuota?: { resetTime?: string | null; bucketIds?: string[]; modelo?: string; retomarEn?: import("./state.js").RunStatus };
   worktree: {
     ruta: string;

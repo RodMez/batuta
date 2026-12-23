@@ -38,14 +38,14 @@ export async function revisarHashes(
   progreso: ProgresoMotor,
 ): Promise<ProgresoMotor | null> {
   let cambiado = false;
-  if (progreso.aprobaciones["H1"].aprobada) {
+  if (progreso.aprobaciones["H1"].aprobada && progreso.specHash.length > 0) {
     const actual = await deps.fs.leerArchivo(rutaSpec(dirBatuta, runId));
     if (hashContenido(actual) !== progreso.aprobaciones["H1"].hash) {
       progreso.aprobaciones["H1"] = { aprobada: false };
       cambiado = true;
     }
   }
-  if (progreso.aprobaciones["H2"].aprobada) {
+  if (progreso.aprobaciones["H2"].aprobada && progreso.planHash.length > 0) {
     const actual = await deps.fs.leerArchivo(rutaPlan(dirBatuta, runId));
     if (hashContenido(actual) !== progreso.aprobaciones["H2"].hash) {
       progreso.aprobaciones["H2"] = { aprobada: false };
@@ -97,16 +97,16 @@ export async function textoSolicitud(
   puerta: Puerta,
 ): Promise<string> {
   const progreso = await leerProgreso(deps.fs, dirBatuta, runId);
-  const spec = await deps.fs.leerArchivo(rutaSpec(dirBatuta, runId));
-  const planTexto = await deps.fs.leerArchivo(rutaPlan(dirBatuta, runId));
-  const plan = parsePlan(JSON.parse(planTexto) as unknown);
   switch (puerta) {
     case "H0": {
+      const notaBrief = progreso.briefHash
+        ? `\nEntrada: \`brief.md\` (el agente \`architect\` generará \`spec.md\` y \`plan.json\` tras aprobar).\n`
+        : "";
       return [
         `# Solicitud de aprobación H0 (presupuesto y límites)`,
         ``,
         `Ejecución: ${runId}`,
-        ``,
+        notaBrief,
         `## Límites`,
         `- tokens_por_ejecucion: ${config.limites.tokens_por_ejecucion}`,
         `- minutos_por_ejecucion: ${config.limites.minutos_por_ejecucion}`,
@@ -121,6 +121,7 @@ export async function textoSolicitud(
       ].join("\n");
     }
     case "H1": {
+      const spec = await deps.fs.leerArchivo(rutaSpec(dirBatuta, runId));
       return [
         `# Solicitud de aprobación H1 (especificación)`,
         ``,
@@ -132,6 +133,8 @@ export async function textoSolicitud(
       ].join("\n");
     }
     case "H2": {
+      const planTexto = await deps.fs.leerArchivo(rutaPlan(dirBatuta, runId));
+      const plan = parsePlan(JSON.parse(planTexto) as unknown);
       const lineas = plan.subtareas.map((s) => `- ${s.id}: ${s.titulo} [${s.complejidad}]`);
       return [
         `# Solicitud de aprobación H2 (plan)`,

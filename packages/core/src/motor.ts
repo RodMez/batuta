@@ -10,8 +10,15 @@ import {
   revisarHashes,
   solicitarAprobacion,
 } from "./motorAprobaciones.js";
-import { siguientePaso } from "./motorDecision.js";
-import { progresoInicial } from "./motorDecision.js";
+import {
+  ejecutarArchitectPlan,
+  ejecutarArchitectSpec,
+} from "./motorArchitect.js";
+import {
+  progresoInicial,
+  progresoInicialDesdeBrief,
+  siguientePaso,
+} from "./motorDecision.js";
 import { ejecutarSubtarea } from "./motorSubtareas.js";
 import { generarCierre } from "./motorResumen.js";
 import {
@@ -19,6 +26,7 @@ import {
   guardarProgreso,
   leerConfigRun,
   leerProgreso,
+  rutaBrief,
   rutaConfig,
   rutaPlan,
   rutaSpec,
@@ -42,37 +50,74 @@ import type { Puerta } from "./state.js";
 export class MotorFlujo {
   constructor(private readonly deps: DependenciasMotor) {}
 
-  /** Arranca una ejecución: valida el plan, crea el run y el worktree y prepara. */
+  /** Arranca una ejecución desde `brief.md` o desde spec y plan escritos a mano. */
   async iniciar(opciones: OpcionesIniciar): Promise<ResultadoMotor> {
-    const plan = parsePlan(opciones.planContenido);
-    const runId = await this.deps.store.iniciarEjecucion();
+    const modoBrief = opciones.briefContenido !== undefined;
+    const tieneManual =
+      opciones.specContenido !== undefined || opciones.planContenido !== undefined;
+    if (modoBrief && tieneManual) {
+      throw new Error(
+        "Configuración ambigua: proporciona briefContenido O specContenido+planContenido, no ambos.",
+      );
+    }
+    if (!modoBrief) {
+      if (opciones.specContenido === undefined || opciones.planContenido === undefined) {
+        throw new Error(
+          "Faltan entradas: proporciona briefContenido o ambos specContenido y planContenido.",
+        );
+      }
+    }
+
     const dirBatuta = opciones.dirBatuta;
-    await this.deps.fs.escribirArchivo(
-      rutaConfig(dirBatuta, runId),
-      JSON.stringify(opciones.config, null, 2),
-    );
-    await this.deps.fs.escribirArchivo(
-      rutaSpec(dirBatuta, runId),
-      opciones.specContenido,
-    );
-    await this.deps.fs.escribirArchivo(
-      rutaPlan(dirBatuta, runId),
-      `${JSON.stringify(plan, null, 2)}\n`,
-    );
-    await this.deps.fs.escribirArchivo(
-      join(dirRun(dirBatuta, runId), "reglas.md"),
-      opciones.reglasRepo,
-    );
-    const specHash = hashContenido(opciones.specContenido);
-    const planTexto = await this.deps.fs.leerArchivo(rutaPlan(dirBatuta, runId));
-    const planHash = hashContenido(planTexto);
-    const progreso = progresoInicial(
-      runId,
-      plan,
-      specHash,
-      planHash,
-      this.deps.reloj.ahoraIso(),
-    );
+    const ahora = this.deps.reloj.ahoraIso();
+    let runId: string;
+    let progreso;
+
+    if (modoBrief) {
+      const briefContenido = opciones.briefContenido!;
+      runId = await this.deps.store.iniciarEjecucion();
+      await this.deps.fs.escribirArchivo(
+        rutaConfig(dirBatuta, runId),
+        JSON.stringify(opciones.config, null, 2),
+      );
+      await this.deps.fs.escribirArchivo(
+        rutaBrief(dirBatuta, runId),
+        briefContenido,
+      );
+      await this.deps.fs.escribirArchivo(
+        join(dirRun(dirBatuta, runId), "reglas.md"),
+        opciones.reglasRepo,
+      );
+      progreso = progresoInicialDesdeBrief(
+        runId,
+        hashContenido(briefContenido),
+        ahora,
+      );
+    } else {
+      const specContenido = opciones.specContenido!;
+      const plan = parsePlan(opciones.planContenido);
+      runId = await this.deps.store.iniciarEjecucion();
+      await this.deps.fs.escribirArchivo(
+        rutaConfig(dirBatuta, runId),
+        JSON.stringify(opciones.config, null, 2),
+      );
+      await this.deps.fs.escribirArchivo(
+        rutaSpec(dirBatuta, runId),
+        specContenido,
+      );
+      await this.deps.fs.escribirArchivo(
+        rutaPlan(dirBatuta, runId),
+        `${JSON.stringify(plan, null, 2)}\n`,
+      );
+      await this.deps.fs.escribirArchivo(
+        join(dirRun(dirBatuta, runId), "reglas.md"),
+        opciones.reglasRepo,
+      );
+      const specHash = hashContenido(specContenido);
+      const planTexto = await this.deps.fs.leerArchivo(rutaPlan(dirBatuta, runId));
+      const planHash = hashContenido(planTexto);
+      progreso = progresoInicial(runId, plan, specHash, planHash, ahora);
+    }
     await guardarProgreso(this.deps.fs, dirBatuta, runId, progreso);
 
     const refBase = opciones.refBase ?? "HEAD";
@@ -253,11 +298,31 @@ export class MotorFlujo {
           };
         }
         case "emitir-spec": {
-          await this.deps.store.agregar(runId, { tipo: "spec_creada" });
+          if (progreso.specHash.length === 0) {
+            const salida = await ejecutarArchitectSpec(
+              this.deps,
+              dirBatuta,
+              runId,
+              config,
+            );
+            if (salida) return salida;
+          } else {
+            await this.deps.store.agregar(runId, { tipo: "spec_creada" });
+          }
           break;
         }
         case "emitir-plan": {
-          await this.deps.store.agregar(runId, { tipo: "plan_creado" });
+          if (progreso.planHash.length === 0) {
+            const salida = await ejecutarArchitectPlan(
+              this.deps,
+              dirBatuta,
+              runId,
+              config,
+            );
+            if (salida) return salida;
+          } else {
+            await this.deps.store.agregar(runId, { tipo: "plan_creado" });
+          }
           break;
         }
         case "ejecutar-subtarea": {
@@ -351,13 +416,16 @@ export class MotorFlujo {
     }
     const progreso = await leerProgreso(this.deps.fs, dirBatuta, runId);
     const espera = progreso.esperaEntrada;
+    const retomarEn = espera?.retomarEn ?? "IMPLEMENT";
     await this.deps.store.agregar(runId, {
       tipo: "entrada_recibida",
-      payload: { retomar_en: "IMPLEMENT", respuesta },
+      payload: { retomar_en: retomarEn, respuesta },
     });
-    if (espera) {
+    if (espera?.subtareaId) {
       const sub = progreso.subtareas.find((s) => s.id === espera.subtareaId);
       if (sub) sub.ultimaRespuesta = respuesta;
+    } else if (espera) {
+      progreso.ultimaRespuestaArchitect = respuesta;
     }
     progreso.esperaEntrada = undefined;
     await guardarProgreso(this.deps.fs, dirBatuta, runId, progreso);

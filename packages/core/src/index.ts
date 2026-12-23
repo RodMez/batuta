@@ -233,7 +233,11 @@ export type {
   ProgresoSubtarea,
   ResultadoMotor,
 } from "./motorTipos.js";
-export { siguientePaso, progresoInicial } from "./motorDecision.js";
+export {
+  progresoInicial,
+  progresoInicialDesdeBrief,
+  siguientePaso,
+} from "./motorDecision.js";
 export {
   construirPrompt,
   construirPromptArchitect,
@@ -271,6 +275,10 @@ export {
   solicitarAprobacion,
   textoSolicitud,
 } from "./motorAprobaciones.js";
+export {
+  ejecutarArchitectPlan,
+  ejecutarArchitectSpec,
+} from "./motorArchitect.js";
 export {
   decidirRolReintento,
   ejecutarSubtarea,
