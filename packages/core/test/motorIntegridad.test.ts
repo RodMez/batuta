@@ -374,4 +374,45 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
       fs.verArchivo(`${dirBatuta}/runs/${res.runId}/events.jsonl`) ?? "";
     expect(eventos).not.toContain(secreto);
   });
+
+  it("WP-06b (C-44): motor pasa la plataforma inyectada a evaluarDiff", async () => {
+    const ejecutarConPlataforma = async (plataforma: NodeJS.Platform) => {
+      const fs = new SistemaArchivosMemoria();
+      const reloj = crearRelojFijo();
+      const dirBatuta = "/batuta";
+      const store = new RunStore(dirBatuta, fs, reloj);
+      const motor = new MotorFlujo({
+        runner: crearRunnerExito(),
+        git: crearGitMock({
+          listarCambios: async () => [
+            {
+              ruta: "A.TXT",
+              lineasAnadidas: 1,
+              lineasEliminadas: 0,
+              lineasAnadidasTexto: ["ok"],
+            },
+          ],
+        }),
+        ejecutor: crearEjecutorOk(),
+        store,
+        reloj,
+        notificador: new NotificadorNulo(),
+        fs,
+        plataforma,
+      });
+      return motor.iniciar({
+        config: configSinAprobaciones(),
+        specContenido: "# spec\n",
+        planContenido: PLAN_UNA,
+        reglasRepo: "reglas",
+        directorioRepo: "/repo",
+        dirBatuta,
+      });
+    };
+
+    const resWin = await ejecutarConPlataforma("win32");
+    expect(resWin.resultado).toBe("terminada");
+    const resLinux = await ejecutarConPlataforma("linux");
+    expect(resLinux.resultado).toBe("fallida");
+  });
 });

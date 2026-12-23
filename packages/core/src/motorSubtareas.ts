@@ -581,6 +581,7 @@ export async function evaluarExito(
     archivosPermitidos: subtarea.archivos,
     maxLineasDiff: config.limites.lineas_de_diff_max,
     detectarSecretos: true,
+    plataforma: deps.plataforma ?? process.platform,
   });
   if (violaciones.length > 0) {
     await deps.store.agregar(runId, {

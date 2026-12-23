@@ -23,6 +23,8 @@ export interface DependenciasMotor {
   reloj: Reloj;
   notificador: Notificador;
   fs: SistemaArchivos;
+  /** Plataforma del SO inyectada para evaluación de allowlist en diffPolicy. */
+  plataforma?: NodeJS.Platform;
 }
 
 /** Resultado de una llamada al motor: por qué terminó y con qué datos. */
