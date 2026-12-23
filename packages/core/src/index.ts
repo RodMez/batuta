@@ -21,15 +21,28 @@ export {
   AgentStatusSchema,
   AGENT_ROLES,
   AGENT_STATUSES,
+  ARCHITECT_STATUSES,
+  ArchitectPlanOutputJsonSchema,
+  ArchitectPlanOutputSchema,
+  ArchitectSpecOutputJsonSchema,
+  ArchitectSpecOutputSchema,
+  ArchitectStatusSchema,
   parseAgentInput,
   parseAgentOutput,
+  parseArchitectPlanOutput,
+  parseArchitectSpecOutput,
   ReportedCheckSchema,
+  TIPO_ESQUEMA_SALIDA_VALUES,
 } from "./agentContract.js";
 export type {
   AgentOutput,
   AgentRole,
   AgentStatus,
+  ArchitectPlanOutput,
+  ArchitectSpecOutput,
+  ArchitectStatus,
   ReportedCheck,
+  TipoEsquemaSalida,
 } from "./agentContract.js";
 export {
   BatutaConfigSchema,

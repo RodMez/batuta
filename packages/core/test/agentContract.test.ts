@@ -4,8 +4,14 @@ import {
   AgentOutputJsonSchema,
   AgentOutputSchema,
   AGENT_STATUSES,
+  ArchitectPlanOutputJsonSchema,
+  ArchitectPlanOutputSchema,
+  ArchitectSpecOutputJsonSchema,
+  ArchitectSpecOutputSchema,
   parseAgentInput,
   parseAgentOutput,
+  parseArchitectPlanOutput,
+  parseArchitectSpecOutput,
 } from "../src/index.js";
 
 const INPUT_VALIDA = {
@@ -100,5 +106,127 @@ describe("JSON Schema de AgentOutput (CA-6)", () => {
         "NEEDS_INPUT",
       ]),
     );
+  });
+});
+
+describe("contratos estructurados de architect (Hito 8 / ADR 026)", () => {
+  it("valida ArchitectSpecOutput en SUCCESS, NEEDS_INPUT y FAILED", () => {
+    expect(ArchitectSpecOutputSchema).toBeDefined();
+    expect(ArchitectSpecOutputJsonSchema).toBeDefined();
+
+    const ok = parseArchitectSpecOutput({
+      status: "SUCCESS",
+      summary: "Spec creada",
+      spec_markdown: "# SPEC-001\nObjetivo claro.\n",
+      open_questions: ["¿Usar ESM?"],
+      blocking_question: "",
+    });
+    expect(ok.spec_markdown).toContain("SPEC-001");
+
+    expect(
+      parseArchitectSpecOutput({
+        status: "NEEDS_INPUT",
+        summary: "Falta aclarar seguridad",
+        spec_markdown: "",
+        blocking_question: "¿Se guarda token en disco?",
+      }).status,
+    ).toBe("NEEDS_INPUT");
+
+    expect(() =>
+      parseArchitectSpecOutput({
+        status: "SUCCESS",
+        summary: "Vacía",
+        spec_markdown: "   ",
+        blocking_question: "",
+      }),
+    ).toThrow(/spec_markdown/);
+
+    expect(() =>
+      parseArchitectSpecOutput({
+        status: "NEEDS_INPUT",
+        summary: "Sin pregunta",
+        spec_markdown: "",
+        blocking_question: "   ",
+      }),
+    ).toThrow(/blocking_question/);
+
+    expect(() =>
+      parseArchitectSpecOutput({
+        status: "SUCCESS",
+        summary: "Extra",
+        spec_markdown: "# ok",
+        blocking_question: "",
+        otro: 1,
+      }),
+    ).toThrow(/otro/);
+  });
+
+  it("valida ArchitectPlanOutput incluyendo reglas de SubtaskSchema", () => {
+    expect(ArchitectPlanOutputSchema).toBeDefined();
+    expect(ArchitectPlanOutputJsonSchema).toBeDefined();
+
+    const ok = parseArchitectPlanOutput({
+      status: "SUCCESS",
+      summary: "Plan generado",
+      plan: {
+        subtareas: [
+          {
+            id: "SUB-01",
+            titulo: "Agregar clamp",
+            archivos: ["src/math.ts"],
+            criterios: ["CA-1"],
+            complejidad: "baja",
+          },
+        ],
+      },
+      blocking_question: "",
+    });
+    expect(ok.plan?.subtareas).toHaveLength(1);
+
+    expect(() =>
+      parseArchitectPlanOutput({
+        status: "SUCCESS",
+        summary: "Sin plan",
+        blocking_question: "",
+      }),
+    ).toThrow(/plan/);
+
+    expect(() =>
+      parseArchitectPlanOutput({
+        status: "SUCCESS",
+        summary: "Id hostil",
+        plan: {
+          subtareas: [
+            {
+              id: "../escape",
+              titulo: "Mal",
+              archivos: ["src/a.ts"],
+              criterios: ["c1"],
+              complejidad: "baja",
+            },
+          ],
+        },
+        blocking_question: "",
+      }),
+    ).toThrow(/id/i);
+
+    expect(() =>
+      parseArchitectPlanOutput({
+        status: "SUCCESS",
+        summary: "Archivos vacíos",
+        plan: {
+          subtareas: [
+            {
+              id: "SUB-01",
+              titulo: "Mal",
+              archivos: [],
+              criterios: ["c1"],
+              complejidad: "baja",
+            },
+          ],
+        },
+        blocking_question: "",
+      }),
+    ).toThrow(/archivos/i);
   });
 });
