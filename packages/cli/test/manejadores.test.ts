@@ -361,6 +361,22 @@ describe("manejadores de la CLI", () => {
     expect(status.salidaEstandar.trim()).toBe("");
   }, 90000);
 
+  it("asegurarExclusionBatuta funciona cuando .git es un archivo (worktree vinculado)", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const ejecutor = new EjecutorComandosReal();
+    const rutaWt = join(repoDir, "..", "wt-exclude-cli");
+    await ejecutor.ejecutarArgs(
+      "git",
+      ["worktree", "add", "-b", "rama-wt-cli", "--", rutaWt, "HEAD"],
+      { cwd: repoDir },
+    );
+    await asegurarExclusionBatuta(entornoReal(), rutaWt);
+    const exclude = await readFile(join(repoDir, ".git", "info", "exclude"), "utf8");
+    expect(exclude.split(/\r?\n/).filter((l) => l.trim() === ".batuta/")).toHaveLength(1);
+    await ejecutor.ejecutarArgs("git", ["worktree", "remove", "--force", rutaWt], { cwd: repoDir }).catch(() => undefined);
+  }, 60000);
+
   it("run rechaza el brief reservado con mensaje claro", async () => {
     const res = await ejecutarRun({ brief: "brief.md", debug: false }, entornoReal());
     expect(res.codigo).toBe(2);
