@@ -709,4 +709,53 @@ describe("ModuloGitReal", () => {
       ).rejects.toThrow(/rev-parse HEAD.*128.*HEAD invalido/i);
     });
   });
+
+  describe("exclusión de .batuta en confirmarSubtarea (C-02)", () => {
+    it("no incluye .batuta/contexto/ en el commit aunque no esté en info/exclude y funciona en rutas con espacios", { timeout: 60000 }, async () => {
+      const baseDir = await mkdtemp(join(tmpdir(), "batuta git c02 "));
+      const repoDir = join(baseDir, "mi repo");
+      await mkdir(repoDir, { recursive: true });
+
+      const ejecutor = new EjecutorComandosReal();
+      await ejecutor.ejecutarArgs("git", ["init", "-b", "main"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["config", "core.autocrlf", "false"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["config", "user.name", "Test"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["config", "user.email", "t@example.com"], { cwd: repoDir });
+      await writeFile(join(repoDir, "README.md"), "# base\n", "utf8");
+      await ejecutor.ejecutarArgs("git", ["add", "README.md"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["commit", "-m", "init"], { cwd: repoDir });
+
+      directoriosLimpieza.push(async () => {
+        await ejecutor.ejecutarArgs("git", ["worktree", "prune"], { cwd: repoDir }).catch(() => undefined);
+        await rm(baseDir, { recursive: true, force: true }).catch(() => undefined);
+      });
+
+      const git = new ModuloGitReal(ejecutor);
+      const info = await git.crearWorktree(repoDir, "run-c02");
+
+      // 1. Solo .batuta/contexto/ modificado: no debe crear commit
+      await mkdir(join(info.ruta, ".batuta", "contexto"), { recursive: true });
+      await writeFile(join(info.ruta, ".batuta", "contexto", "spec.md"), "# spec\n", "utf8");
+      const resSoloBatuta = await git.confirmarSubtarea(info.ruta, "solo contexto");
+      expect(resSoloBatuta.creado).toBe(false);
+
+      // 2. Cambio real + .batuta/contexto/: el commit solo incluye cambio real
+      await writeFile(join(info.ruta, "src.txt"), "cambio real\n", "utf8");
+      const resMixto = await git.confirmarSubtarea(info.ruta, "feat: cambio real");
+      expect(resMixto.creado).toBe(true);
+
+      const resShow = await ejecutor.ejecutarArgs(
+        "git",
+        ["show", "--stat", "--name-only", "--pretty=format:", "HEAD"],
+        { cwd: info.ruta },
+      );
+      const archivos = resShow.salidaEstandar
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+      expect(archivos).toEqual(["src.txt"]);
+
+      await git.eliminarWorktree(info.ruta);
+    });
+  });
 });

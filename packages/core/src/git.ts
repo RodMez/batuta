@@ -558,8 +558,11 @@ export class ModuloGitReal implements ModuloGit {
     const rutaNorm = resolve(rutaWorktree);
     await this.validarWorktreeBatuta(rutaNorm);
 
-    // Preparar todos los cambios
-    const resAdd = await this.ejecutarGit(["add", "-A"], rutaNorm);
+    // Preparar todos los cambios excluyendo .batuta/ (defensa principal C-02).
+    const resAdd = await this.ejecutarGit(
+      ["add", "-A", "--", ".", ":(exclude).batuta"],
+      rutaNorm,
+    );
     if (resAdd.codigoSalida !== 0) {
       throw new Error(
         `Error al preparar archivos para commit en "${rutaNorm}": ${resAdd.salidaError}`,
