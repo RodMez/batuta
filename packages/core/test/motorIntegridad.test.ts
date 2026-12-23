@@ -180,4 +180,139 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
     expect(progreso.subtareas[0]?.intentos).toBe(0);
     expect(progreso.subtareas[0]?.completada).toBe(false);
   });
+
+  it("WP-02 (C-01): listarCambios vacío con agente SUCCESS no crea checkpoint y escala como sin_cambios", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const reloj = crearRelojFijo();
+    const dirBatuta = "/batuta";
+    const store = new RunStore(dirBatuta, fs, reloj);
+    const git = crearGitMock({
+      listarCambios: async () => [],
+    });
+    const motor = new MotorFlujo({
+      runner: crearRunnerExito(),
+      git,
+      ejecutor: crearEjecutorOk(),
+      store,
+      reloj,
+      notificador: new NotificadorNulo(),
+      fs,
+    });
+
+    const res = await motor.iniciar({
+      config: configSinAprobaciones(),
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+
+    expect(res.resultado).toBe("fallida");
+    const estado = await store.estado(res.runId);
+    expect(estado.estado).toBe("FAILED");
+
+    const lectura = await store.leer(res.runId);
+    expect(lectura.eventos.some((e) => e.tipo === "checkpoint_creado")).toBe(false);
+    // Firma repetida de sin_cambios escala al debugger.
+    expect(lectura.eventos.some((e) => e.tipo === "depuracion_iniciada")).toBe(true);
+
+    const progreso = JSON.parse(
+      fs.verArchivo(`${dirBatuta}/runs/${res.runId}/motor.json`) ?? "{}",
+    ) as { subtareas: Array<{ intentos: number; completada: boolean; firmas: string[] }> };
+    expect(progreso.subtareas[0]?.completada).toBe(false);
+    expect(progreso.subtareas[0]?.intentos).toBe(3);
+    expect(progreso.subtareas[0]?.firmas[0]).toMatch(/^agente:sin_cambios:/);
+  });
+
+  it("WP-02 (C-01): solo cambios bajo .batuta/contexto/ cuentan como sin_cambios", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const reloj = crearRelojFijo();
+    const dirBatuta = "/batuta";
+    const store = new RunStore(dirBatuta, fs, reloj);
+    const git = crearGitMock({
+      listarCambios: async () => [
+        {
+          ruta: ".batuta/contexto/spec.md",
+          lineasAnadidas: 5,
+          lineasEliminadas: 0,
+        },
+      ],
+    });
+    const motor = new MotorFlujo({
+      runner: crearRunnerExito(),
+      git,
+      ejecutor: crearEjecutorOk(),
+      store,
+      reloj,
+      notificador: new NotificadorNulo(),
+      fs,
+    });
+
+    const res = await motor.iniciar({
+      config: configSinAprobaciones(),
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+
+    expect(res.resultado).toBe("fallida");
+    const lectura = await store.leer(res.runId);
+    expect(lectura.eventos.some((e) => e.tipo === "checkpoint_creado")).toBe(false);
+  });
+
+  it("WP-02 (C-01): si confirmarSubtarea devuelve creado:false o hash:null no se completa ni emite checkpoint", async () => {
+    const casos: ResultadoCommitSubtarea[] = [
+      { creado: false, hash: null, mensaje: "sin cambios" },
+      { creado: true, hash: null, mensaje: "sin hash" },
+    ];
+    for (const respuestaCommit of casos) {
+      const fs = new SistemaArchivosMemoria();
+      const reloj = crearRelojFijo();
+      const dirBatuta = "/batuta";
+      const store = new RunStore(dirBatuta, fs, reloj);
+      const git = crearGitMock({
+        listarCambios: async () => [
+          {
+            ruta: "a.txt",
+            lineasAnadidas: 1,
+            lineasEliminadas: 0,
+            lineasAnadidasTexto: ["hola"],
+          },
+        ],
+        confirmarSubtarea: async () => respuestaCommit,
+      });
+      const motor = new MotorFlujo({
+        runner: crearRunnerExito(),
+        git,
+        ejecutor: crearEjecutorOk(),
+        store,
+        reloj,
+        notificador: new NotificadorNulo(),
+        fs,
+      });
+
+      const res = await motor.iniciar({
+        config: configSinAprobaciones(),
+        specContenido: "# spec\n",
+        planContenido: PLAN_UNA,
+        reglasRepo: "reglas",
+        directorioRepo: "/repo",
+        dirBatuta,
+      });
+
+      expect(res.resultado).toBe("fallida");
+      const lectura = await store.leer(res.runId);
+      expect(lectura.eventos.some((e) => e.tipo === "checkpoint_creado")).toBe(false);
+
+      const progreso = JSON.parse(
+        fs.verArchivo(`${dirBatuta}/runs/${res.runId}/motor.json`) ?? "{}",
+      ) as { subtareas: Array<{ intentos: number; completada: boolean; firmas: string[] }> };
+      expect(progreso.subtareas[0]?.completada).toBe(false);
+      expect(progreso.subtareas[0]?.intentos).toBe(3);
+      expect(progreso.subtareas[0]?.firmas[0]).toMatch(/^agente:sin_cambios:/);
+    }
+  });
 });

@@ -11,7 +11,7 @@ import { calcularCostoEstimado } from "./agentRunner.js";
 import type { BatutaConfig } from "./config.js";
 import { resolverTipoRunner } from "./config.js";
 import type { CambioArchivo } from "./diffPolicy.js";
-import { evaluarDiff } from "./diffPolicy.js";
+import { evaluarDiff, normalizarRutaDiff } from "./diffPolicy.js";
 import type { ResultadoGate } from "./gatesRunner.js";
 import { crearPayloadGate, ejecutarGates } from "./gatesRunner.js";
 import {
@@ -552,6 +552,29 @@ export async function evaluarExito(
       `Error de Git al evaluar cambios: ${detalle}`,
     );
   }
+  const cambiosReales = cambios.filter((c) => {
+    const norm = normalizarRutaDiff(c.ruta);
+    return norm !== ".batuta/contexto" && !norm.startsWith(".batuta/contexto/");
+  });
+  if (cambiosReales.length === 0) {
+    const fallo: FalloEvaluacion = {
+      tipo: "agente",
+      motivo: "sin_cambios",
+      detalle: "El agente reportó SUCCESS pero el worktree no tiene cambios",
+    };
+    return registrarFalloIntento(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+      sub,
+      fallo,
+      true,
+      { modelo, costoUsd, yaEnVerify: true },
+    );
+  }
+
   const violaciones = evaluarDiff(cambios, {
     rutasProhibidas: config.rutas_prohibidas,
     archivosPermitidos: subtarea.archivos,
@@ -640,7 +663,26 @@ export async function evaluarExito(
     progreso.worktree.ruta,
     mensaje,
   );
-  const hash = resCommit.hash ?? progreso.worktree.ultimoCommit;
+  if (!resCommit.creado || !resCommit.hash) {
+    const fallo: FalloEvaluacion = {
+      tipo: "agente",
+      motivo: "sin_cambios",
+      detalle:
+        "El agente reportó SUCCESS pero no se creó ningún commit en el worktree",
+    };
+    return registrarFalloIntento(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+      sub,
+      fallo,
+      true,
+      { modelo, costoUsd, yaEnVerify: true },
+    );
+  }
+  const hash = resCommit.hash;
   await deps.store.agregar(runId, {
     tipo: "checkpoint_creado",
     paso: subtarea.id,
