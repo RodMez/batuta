@@ -536,10 +536,22 @@ export async function evaluarExito(
     paso: subtarea.id,
     payload: { costo_usd: costoUsd, modelo },
   });
-  const cambios: CambioArchivo[] = await deps.git.listarCambios(
-    progreso.worktree.ruta,
-    { commitBase: progreso.worktree.ultimoCommit },
-  );
+  let cambios: CambioArchivo[];
+  try {
+    cambios = await deps.git.listarCambios(
+      progreso.worktree.ruta,
+      { commitBase: progreso.worktree.ultimoCommit },
+    );
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
+    return fallarEjecucion(
+      deps,
+      dirBatuta,
+      runId,
+      progreso,
+      `Error de Git al evaluar cambios: ${detalle}`,
+    );
+  }
   const violaciones = evaluarDiff(cambios, {
     rutasProhibidas: config.rutas_prohibidas,
     archivosPermitidos: subtarea.archivos,
