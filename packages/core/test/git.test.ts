@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   compararVersiones,
+  detectarSecretoEnLinea,
   evaluarDiff,
   ModuloGitReal,
+  parsearLineasAnadidasDiff,
   VERSION_MINIMA_GIT,
   type EjecutorComandos,
   type OpcionesEjecucionComando,
@@ -756,6 +758,56 @@ describe("ModuloGitReal", () => {
       expect(archivos).toEqual(["src.txt"]);
 
       await git.eliminarWorktree(info.ruta);
+    });
+  });
+
+  describe("parsearLineasAnadidasDiff robusto por hunks (WP-04 / C-05)", () => {
+    it("no descarta líneas añadidas que empiezan por ++ ni se confunde con ++ b/falso.ts", () => {
+      const token = `ghp_${"A".repeat(36)}`;
+      const diff = [
+        "diff --git a/src/real.ts b/src/real.ts",
+        "index 1111111..2222222 100644",
+        "--- a/src/real.ts",
+        "+++ b/src/real.ts",
+        "@@ -1,0 +1,3 @@",
+        `+++${token}`,
+        "+++ b/falso.ts",
+        "++++otra",
+      ].join("\n");
+
+      const mapa = parsearLineasAnadidasDiff(diff);
+      expect(mapa.has("falso.ts")).toBe(false);
+      const lineas = mapa.get("src/real.ts") ?? [];
+      expect(lineas).toEqual([`++${token}`, "++ b/falso.ts", "+++otra"]);
+      expect(detectarSecretoEnLinea(lineas[0]!)).toMatch(/GitHub/i);
+    });
+
+    it("desescapa rutas entrecomilladas al estilo C (comillas, barra y octales UTF-8) y maneja /dev/null y TAB", () => {
+      const diff = [
+        'diff --git "a/dir/mi \\"a\\" \\303\\261.ts" "b/dir/mi \\"a\\" \\303\\261.ts"',
+        "new file mode 100644",
+        "--- /dev/null",
+        '+++ "b/dir/mi \\"a\\" \\303\\261.ts"',
+        "@@ -0,0 +1 @@",
+        "+hola",
+        "diff --git a/con espacio.ts b/con espacio.ts",
+        "--- a/con espacio.ts\t",
+        "+++ b/con espacio.ts\t",
+        "@@ -0,0 +1,1 @@",
+        "+mundo",
+        "\\ No newline at end of file",
+        "diff --git a/borrado.ts b/borrado.ts",
+        "deleted file mode 100644",
+        "--- a/borrado.ts",
+        "+++ /dev/null",
+        "@@ -1 +0,0 @@",
+        "-adios",
+      ].join("\n");
+
+      const mapa = parsearLineasAnadidasDiff(diff);
+      expect(mapa.get('dir/mi "a" ñ.ts')).toEqual(["hola"]);
+      expect(mapa.get("con espacio.ts")).toEqual(["mundo"]);
+      expect(mapa.has("borrado.ts")).toBe(false);
     });
   });
 });

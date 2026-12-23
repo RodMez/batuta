@@ -208,29 +208,149 @@ export function parsearNumstatZ(salidaNumstat: string): Array<{
 }
 
 /**
- * Extrae las líneas de texto añadidas por archivo a partir de un unified diff (`git diff -U0`).
+ * Desescapa una ruta entrecomillada al estilo C de Git (`\"`, `\\`, `\t`,
+ * `\n`, `\r`, `\a`, `\b`, `\f`, `\v` y secuencias octales `\ooo` en UTF-8).
+ */
+function desescaparRutaGit(contenidoEntreComillas: string): string {
+  const bytes: number[] = [];
+  for (let i = 0; i < contenidoEntreComillas.length; i += 1) {
+    const ch = contenidoEntreComillas[i]!;
+    if (ch !== "\\" || i + 1 >= contenidoEntreComillas.length) {
+      bytes.push(...Buffer.from(ch, "utf8"));
+      continue;
+    }
+    const next = contenidoEntreComillas[i + 1]!;
+    if (/[0-7]/.test(next)) {
+      const octal = contenidoEntreComillas.slice(i + 1, i + 4);
+      if (/^[0-7]{3}$/.test(octal)) {
+        bytes.push(parseInt(octal, 8));
+        i += 3;
+        continue;
+      }
+    }
+    switch (next) {
+      case '"':
+        bytes.push(0x22);
+        break;
+      case "\\":
+        bytes.push(0x5c);
+        break;
+      case "t":
+        bytes.push(0x09);
+        break;
+      case "n":
+        bytes.push(0x0a);
+        break;
+      case "r":
+        bytes.push(0x0d);
+        break;
+      case "a":
+        bytes.push(0x07);
+        break;
+      case "b":
+        bytes.push(0x08);
+        break;
+      case "f":
+        bytes.push(0x0c);
+        break;
+      case "v":
+        bytes.push(0x0b);
+        break;
+      default:
+        bytes.push(...Buffer.from(next, "utf8"));
+        break;
+    }
+    i += 1;
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+function parsearRutaCabeceraPlus(linea: string): string | null {
+  const resto = linea.slice(4);
+  if (resto === "/dev/null" || resto === "/dev/null\t") {
+    return null;
+  }
+  const sinTabFinal = resto.endsWith("\t") ? resto.slice(0, -1) : resto;
+  let rutaCruda: string;
+  if (sinTabFinal.startsWith('"') && sinTabFinal.endsWith('"') && sinTabFinal.length >= 2) {
+    rutaCruda = desescaparRutaGit(sinTabFinal.slice(1, -1));
+  } else {
+    rutaCruda = sinTabFinal;
+  }
+  if (rutaCruda === "/dev/null") {
+    return null;
+  }
+  const sinPrefijo = rutaCruda.startsWith("b/") ? rutaCruda.slice(2) : rutaCruda;
+  return sinPrefijo.replace(/\\/g, "/");
+}
+
+const REGEX_HUNK = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
+
+/**
+ * Extrae las líneas de texto añadidas por archivo a partir de un unified diff (`git diff -U0`)
+ * usando una máquina de estados por hunks `@@`, evitando confundir contenido que
+ * empieza por `++` o `+++ b/...` con cabeceras de archivo (C-05).
  */
 export function parsearLineasAnadidasDiff(salidaDiff: string): Map<string, string[]> {
   const mapa = new Map<string, string[]>();
   const lineas = salidaDiff.split(/\r?\n/);
   let archivoActual: string | null = null;
+  let enCabecera = false;
+  let eliminadasPendientes = 0;
+  let anadidasPendientes = 0;
 
   for (const linea of lineas) {
+    if (eliminadasPendientes > 0 || anadidasPendientes > 0) {
+      if (linea === "\\ No newline at end of file") {
+        continue;
+      }
+      if (linea.startsWith("-") && eliminadasPendientes > 0) {
+        eliminadasPendientes -= 1;
+        continue;
+      }
+      if (linea.startsWith("+") && anadidasPendientes > 0) {
+        anadidasPendientes -= 1;
+        if (archivoActual !== null) {
+          mapa.get(archivoActual)!.push(linea.slice(1));
+        }
+        continue;
+      }
+      if (linea.startsWith(" ")) {
+        continue;
+      }
+      // Si el diff no coincide con los conteos, reiniciar estado de hunk con seguridad.
+      eliminadasPendientes = 0;
+      anadidasPendientes = 0;
+    }
+
     if (linea.startsWith("diff --git ")) {
       archivoActual = null;
-    } else if (linea.startsWith("+++ b/")) {
-      let ruta = linea.slice(6).trim();
-      if (ruta.startsWith('"') && ruta.endsWith('"')) {
-        ruta = ruta.slice(1, -1);
+      enCabecera = true;
+      continue;
+    }
+
+    if (enCabecera) {
+      if (linea.startsWith("+++ ")) {
+        const ruta = parsearRutaCabeceraPlus(linea);
+        archivoActual = ruta;
+        if (ruta !== null && !mapa.has(ruta)) {
+          mapa.set(ruta, []);
+        }
+        continue;
       }
-      archivoActual = ruta.replace(/\\/g, "/");
-      if (!mapa.has(archivoActual)) {
-        mapa.set(archivoActual, []);
+      const matchHunk = linea.match(REGEX_HUNK);
+      if (matchHunk) {
+        enCabecera = false;
+        eliminadasPendientes = matchHunk[1] !== undefined ? parseInt(matchHunk[1], 10) : 1;
+        anadidasPendientes = matchHunk[2] !== undefined ? parseInt(matchHunk[2], 10) : 1;
       }
-    } else if (linea.startsWith("+++ /dev/null")) {
-      archivoActual = null;
-    } else if (archivoActual && linea.startsWith("+") && !linea.startsWith("+++")) {
-      mapa.get(archivoActual)!.push(linea.slice(1));
+      continue;
+    }
+
+    const matchHunk = linea.match(REGEX_HUNK);
+    if (matchHunk) {
+      eliminadasPendientes = matchHunk[1] !== undefined ? parseInt(matchHunk[1], 10) : 1;
+      anadidasPendientes = matchHunk[2] !== undefined ? parseInt(matchHunk[2], 10) : 1;
     }
   }
 
