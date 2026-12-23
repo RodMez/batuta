@@ -38,6 +38,14 @@ class EjecutorMock implements EjecutorComandos {
       bytesDescartadosStderr: respuesta.bytesDescartadosStderr,
     };
   }
+
+  async ejecutarArgs(
+    ejecutable: string,
+    args: readonly string[],
+    opciones?: OpcionesEjecucionComando,
+  ): Promise<ResultadoComando> {
+    return this.ejecutar([ejecutable, ...args].join(" "), opciones);
+  }
 }
 
 describe("ejecutarGates (CA-7)", () => {
