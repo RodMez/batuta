@@ -652,5 +652,41 @@ describe("manejadores de la CLI", () => {
     const st = await ejecutarStatus({ runId, repoDir, json: false, debug: false }, entorno);
     expect(st.texto).toContain("Cuota en espera: reinicio estimado 2026-10-15T05:00:00Z");
   });
+
+  it("WP-10b (C-10): preflight con claude-code exige variables_modelo explícito", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const configPath = join(repoDir, "batuta.yaml");
+    await writeFile(
+      configPath,
+      [
+        "proyecto: .",
+        "ejecutor: claude-code",
+        "gates:",
+        "  - { nombre: ok, comando: 'node -v', timeout_seg: 10 }",
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+    const ejecutorMock: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("no esperado");
+      },
+      ejecutarArgs: async () => ({
+        codigoSalida: 0,
+        salidaEstandar: "claude 2.1.282 --output-format --json-schema --bare --max-budget-usd --allowedTools --tools --permission-mode",
+        salidaError: "",
+        duracionMs: 5,
+        timeoutVencido: false,
+      }),
+    };
+    const { chequeos } = await ejecutarChequeos(
+      { ...entornoReal(), ejecutor: ejecutorMock },
+      { repoDir, configPath, simulado: false },
+    );
+    const v = chequeos.find((c) => c.nombre === "variables");
+    expect(v?.estado).toBe("error");
+    expect(v?.detalle).toMatch(/variables_modelo/i);
+  });
 });
 
