@@ -246,5 +246,43 @@ describe("Política de diff (CA-8)", () => {
     expect(violacionesBatutaExtra).toHaveLength(1);
     expect(violacionesBatutaExtra[0].tipo).toBe("archivo_no_permitido");
   });
+
+  it("WP-06 (C-06): rutas_prohibidas es siempre insensible a mayúsculas", () => {
+    const cambios: CambioArchivo[] = [
+      { ruta: ".ENV", lineasAnadidas: 1, lineasEliminadas: 0 },
+      { ruta: ".Env.local", lineasAnadidas: 1, lineasEliminadas: 0 },
+      { ruta: "dockerfile", lineasAnadidas: 1, lineasEliminadas: 0 },
+      { ruta: ".GITHUB/WORKFLOWS/ci.yml", lineasAnadidas: 1, lineasEliminadas: 0 },
+    ];
+    const violaciones = evaluarDiff(cambios, {
+      rutasProhibidas: [".env*", "Dockerfile", ".github/workflows/"],
+    });
+    expect(violaciones).toHaveLength(4);
+    expect(violaciones.every((v) => v.tipo === "ruta_prohibida")).toBe(true);
+  });
+
+  it("WP-06 (C-44): allowlist respeta la plataforma inyectada (win32/darwin vs linux)", () => {
+    const cambios: CambioArchivo[] = [
+      { ruta: "SRC/app.ts", lineasAnadidas: 1, lineasEliminadas: 0 },
+    ];
+    expect(
+      evaluarDiff(cambios, {
+        archivosPermitidos: ["src/App.ts"],
+        plataforma: "win32",
+      }),
+    ).toHaveLength(0);
+    expect(
+      evaluarDiff(cambios, {
+        archivosPermitidos: ["src/App.ts"],
+        plataforma: "darwin",
+      }),
+    ).toHaveLength(0);
+    expect(
+      evaluarDiff(cambios, {
+        archivosPermitidos: ["src/App.ts"],
+        plataforma: "linux",
+      }),
+    ).toHaveLength(1);
+  });
 });
 

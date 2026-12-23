@@ -12,6 +12,8 @@ export interface PoliticaDiff {
   archivosPermitidos?: readonly string[];
   maxLineasDiff?: number;
   detectarSecretos?: boolean;
+  /** Plataforma inyectada para comparar allowlist (insensible en win32/darwin). */
+  plataforma?: NodeJS.Platform;
 }
 
 /** Tipo de infracción detectada en el diff. */
@@ -62,8 +64,9 @@ export function normalizarRutaDiff(ruta: string): string {
  *    o coincidencia de archivo con el mismo nombre si el patrón no incluye `/`.
  */
 export function coincideRutaProhibida(ruta: string, patron: string): boolean {
-  const rutaNorm = normalizarRutaDiff(ruta);
-  const patronNorm = normalizarRutaDiff(patron);
+  // Siempre insensible a mayúsculas (fail-closed, D3 / C-06).
+  const rutaNorm = normalizarRutaDiff(ruta).toLowerCase();
+  const patronNorm = normalizarRutaDiff(patron).toLowerCase();
 
   // 1. Directorio (termina en /)
   if (patron.endsWith("/")) {
@@ -236,8 +239,15 @@ export function evaluarDiff(
 ): ViolacionDiff[] {
   const violaciones: ViolacionDiff[] = [];
   const rutasProhibidas = politica.rutasProhibidas ?? [];
+  const insensiblePermitidos =
+    politica.plataforma === "win32" || politica.plataforma === "darwin";
   const archivosPermitidos = politica.archivosPermitidos
-    ? new Set(politica.archivosPermitidos.map(normalizarRutaDiff))
+    ? new Set(
+        politica.archivosPermitidos.map((p) => {
+          const n = normalizarRutaDiff(p);
+          return insensiblePermitidos ? n.toLowerCase() : n;
+        }),
+      )
     : null;
   const detectarSecretos = politica.detectarSecretos ?? true;
 
@@ -270,7 +280,10 @@ export function evaluarDiff(
 
     // 2. Comprobar archivos permitidos (si la lista está definida)
     if (archivosPermitidos !== null && archivosPermitidos.size > 0) {
-      if (!archivosPermitidos.has(rutaNorm)) {
+      const clavePermitida = insensiblePermitidos
+        ? rutaNorm.toLowerCase()
+        : rutaNorm;
+      if (!archivosPermitidos.has(clavePermitida)) {
         violaciones.push({
           tipo: "archivo_no_permitido",
           archivo: cambio.ruta,
