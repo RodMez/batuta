@@ -680,6 +680,9 @@ describe("ModuloGitReal", () => {
         if (args.includes("--show-current")) {
           return { salidaEstandar: "batuta/run-1\n" };
         }
+        if (args.includes("status")) {
+          return { salidaEstandar: " M a.txt\0" };
+        }
         return { codigoSalida: 0, salidaEstandar: "" };
       };
 
@@ -756,6 +759,28 @@ describe("ModuloGitReal", () => {
         .map((l) => l.trim())
         .filter((l) => l.length > 0);
       expect(archivos).toEqual(["src.txt"]);
+
+      await git.eliminarWorktree(info.ruta);
+    });
+
+    it("confirma cambios reales sin fallar cuando .batuta/ también está en .git/info/exclude (bug real Git 2.51)", { timeout: 60000 }, async () => {
+      const { repoDir, git } = await crearRepoTemporal("c02-exclude");
+      const ejecutor = new EjecutorComandosReal();
+      await writeFile(join(repoDir, ".git", "info", "exclude"), ".batuta/\n.batuta/contexto/\n", "utf8");
+
+      const info = await git.crearWorktree(repoDir, "run-c02-exc");
+      await mkdir(join(info.ruta, ".batuta", "contexto"), { recursive: true });
+      await writeFile(join(info.ruta, ".batuta", "contexto", "spec.md"), "# spec\n", "utf8");
+      await writeFile(join(info.ruta, "real.txt"), "hola\n", "utf8");
+
+      const res = await git.confirmarSubtarea(info.ruta, "feat: cambio real");
+      expect(res.creado).toBe(true);
+      const resShow = await ejecutor.ejecutarArgs(
+        "git",
+        ["show", "--stat", "--name-only", "--pretty=format:", "HEAD"],
+        { cwd: info.ruta },
+      );
+      expect(resShow.salidaEstandar.trim()).toBe("real.txt");
 
       await git.eliminarWorktree(info.ruta);
     });
