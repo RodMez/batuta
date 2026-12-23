@@ -487,8 +487,26 @@ export class ClaudeCodeRunner implements AgentRunner {
       `${taskSeguro}-${contexto.rol}-${Date.now()}.log`,
     );
 
-    // Entorno limpio con variables de modelo permitidas
-    const variablesModelo = this.config?.variables_modelo ?? ["ANTHROPIC_API_KEY"];
+    // Entorno limpio sin defaults mágicos: con config, claude-code exige variables_modelo explícito (C-10).
+    const variablesModelo = this.config?.variables_modelo ?? [];
+    if (this.config !== undefined && variablesModelo.length === 0) {
+      await writeFile(
+        rutaLog,
+        '[CONFIGURACIÓN INVÁLIDA] variables_modelo está vacío para claude-code. Define explícitamente las variables de autenticación (por ejemplo ["ANTHROPIC_API_KEY"]).\n',
+        "utf8",
+      );
+      return {
+        exito: false,
+        output: null,
+        motivoFallo: "error_proceso",
+        uso: { tokensEntrada: 0, tokensSalida: 0, turnos: 0 },
+        costoEstimado: { montoUsd: null, desconocido: true },
+        modeloEfectivo: contexto.modelo,
+        duracionMs: Date.now() - inicio,
+        rutaLog,
+        reintentos: 0,
+      };
+    }
     const envExtra = construirEntornoLimpio(
       process.env,
       contexto.entorno ?? {},

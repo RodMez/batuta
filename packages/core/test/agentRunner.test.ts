@@ -753,4 +753,33 @@ describe("cargarPlantillaPrompt", () => {
       await rm(res.rutaLog, { force: true });
     }
   });
+
+  it("WP-10a (C-10): ClaudeCodeRunner falla cerrado si config.variables_modelo está vacío y no inyecta ANTHROPIC_API_KEY", async () => {
+    let invocado = false;
+    const ejecutorMock: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("No esperado");
+      },
+      ejecutarArgs: async () => {
+        invocado = true;
+        throw new Error("No debe invocarse");
+      },
+    };
+    const configVacia = {
+      proyecto: "repo",
+      gates: [{ nombre: "lint", comando: "npm run lint", timeout_seg: 60 }],
+      variables_modelo: [],
+    } as unknown as BatutaConfig;
+
+    const runner = new ClaudeCodeRunner(ejecutorMock, configVacia);
+    const res = await runner.ejecutar(crearInputPrueba(), crearContextoPrueba());
+    expect(res.exito).toBe(false);
+    expect(res.motivoFallo).toBe("error_proceso");
+    expect(invocado).toBe(false);
+    if (existsSync(res.rutaLog)) {
+      const log = await readFile(res.rutaLog, "utf8");
+      expect(log).toMatch(/variables_modelo/i);
+      await rm(res.rutaLog, { force: true });
+    }
+  });
 });
