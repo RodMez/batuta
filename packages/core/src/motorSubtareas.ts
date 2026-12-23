@@ -591,13 +591,14 @@ export async function evaluarExito(
   const rutasProhibidas = Array.from(
     new Set([...RUTAS_PROTEGIDAS_POR_DEFECTO, ...config.rutas_prohibidas]),
   );
-  const violaciones = evaluarDiff(cambios, {
+  const politicaDiff = {
     rutasProhibidas,
     archivosPermitidos: subtarea.archivos,
     maxLineasDiff: config.limites.lineas_de_diff_max,
     detectarSecretos: true,
     plataforma: deps.plataforma ?? process.platform,
-  });
+  };
+  const violaciones = evaluarDiff(cambios, politicaDiff);
   if (violaciones.length > 0) {
     await deps.store.agregar(runId, {
       tipo: "gate_ejecutado",
@@ -673,6 +674,74 @@ export async function evaluarExito(
       sub,
       fallo,
       false,
+      { modelo, costoUsd, yaEnVerify: true },
+    );
+  }
+
+  // Revalidar el diff tras ejecutar los gates (WP-09 / C-08 / ADR 024).
+  let cambiosPostGates: CambioArchivo[];
+  try {
+    cambiosPostGates = await deps.git.listarCambios(
+      progreso.worktree.ruta,
+      { commitBase: progreso.worktree.ultimoCommit },
+    );
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
+    return fallarEjecucion(
+      deps,
+      dirBatuta,
+      runId,
+      progreso,
+      `Error de Git al revalidar cambios tras gates: ${detalle}`,
+    );
+  }
+  const cambiosRealesPost = cambiosPostGates.filter((c) => {
+    const norm = normalizarRutaDiff(c.ruta);
+    return norm !== ".batuta/contexto" && !norm.startsWith(".batuta/contexto/");
+  });
+  if (cambiosRealesPost.length === 0) {
+    const fallo: FalloEvaluacion = {
+      tipo: "agente",
+      motivo: "sin_cambios",
+      detalle: "Tras ejecutar los gates no quedan cambios en el worktree",
+    };
+    return registrarFalloIntento(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+      sub,
+      fallo,
+      true,
+      { modelo, costoUsd, yaEnVerify: true },
+    );
+  }
+  const violacionesPost = evaluarDiff(cambiosPostGates, politicaDiff);
+  if (violacionesPost.length > 0) {
+    await deps.store.agregar(runId, {
+      tipo: "gate_ejecutado",
+      paso: subtarea.id,
+      payload: {
+        nombre: "politica-diff-post-gates",
+        comando: "politica-diff-post-gates",
+        resultado: "falla",
+        codigo_salida: null,
+        duracion_ms: 0,
+        timeout_vencido: false,
+        violaciones: violacionesPost.map((v) => v.mensaje),
+      },
+    });
+    const fallo: FalloEvaluacion = { tipo: "diff", violaciones: violacionesPost };
+    return registrarFalloIntento(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+      sub,
+      fallo,
+      true,
       { modelo, costoUsd, yaEnVerify: true },
     );
   }

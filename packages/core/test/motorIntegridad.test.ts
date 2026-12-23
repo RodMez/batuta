@@ -465,4 +465,89 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
     );
     expect(eventoDiff?.payload.resultado).toBe("falla");
   });
+
+  it("WP-09 (C-08): revalida el diff tras los gates e impide commitear cambios prohibidos creados por un gate", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const reloj = crearRelojFijo();
+    const dirBatuta = "/batuta";
+    const store = new RunStore(dirBatuta, fs, reloj);
+    let gateEjecutado = false;
+    let commitsIntentados = 0;
+
+    const ejecutor: EjecutorComandos = {
+      ejecutar: async () => {
+        gateEjecutado = true;
+        return {
+          codigoSalida: 0,
+          salidaEstandar: "ok",
+          salidaError: "",
+          duracionMs: 1,
+          timeoutVencido: false,
+        };
+      },
+      ejecutarArgs: async () => ({
+        codigoSalida: 0,
+        salidaEstandar: "",
+        salidaError: "",
+        duracionMs: 1,
+        timeoutVencido: false,
+      }),
+    };
+    const git = crearGitMock({
+      listarCambios: async () => {
+        const base: CambioArchivo[] = [
+          {
+            ruta: "a.txt",
+            lineasAnadidas: 1,
+            lineasEliminadas: 0,
+            lineasAnadidasTexto: ["ok"],
+          },
+        ];
+        if (gateEjecutado) {
+          base.push({
+            ruta: ".env",
+            lineasAnadidas: 1,
+            lineasEliminadas: 0,
+            lineasAnadidasTexto: ["FOO=bar"],
+          });
+        }
+        return base;
+      },
+      confirmarSubtarea: async () => {
+        commitsIntentados += 1;
+        return {
+          creado: true,
+          hash: "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222",
+          mensaje: "ok",
+        };
+      },
+    });
+    const motor = new MotorFlujo({
+      runner: crearRunnerExito(),
+      git,
+      ejecutor,
+      store,
+      reloj,
+      notificador: new NotificadorNulo(),
+      fs,
+    });
+    const res = await motor.iniciar({
+      config: configSinAprobaciones(),
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+
+    expect(res.resultado).toBe("fallida");
+    expect(commitsIntentados).toBe(0);
+    const lectura = await store.leer(res.runId);
+    const postGate = lectura.eventos.find(
+      (e) =>
+        e.tipo === "gate_ejecutado" &&
+        e.payload.nombre === "politica-diff-post-gates",
+    );
+    expect(postGate?.payload.resultado).toBe("falla");
+  });
 });
