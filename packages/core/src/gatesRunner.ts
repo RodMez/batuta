@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Gate } from "./config.js";
 import type { EjecutorComandos } from "./commandRunner.js";
 import { EjecutorComandosReal } from "./commandRunner.js";
+import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 
 /** Resultado de la ejecución de un gate individual. */
 export const ResultadoGateSchema = z.strictObject({
@@ -73,6 +74,7 @@ export interface OpcionesEjecucionGates {
   entornoExtra?: Record<string, string>;
   continuarTrasFallo?: boolean;
   limiteSalidaBytes?: number;
+  sanear?: boolean;
 }
 
 /**
@@ -88,6 +90,7 @@ export async function ejecutarGates(
   const inicioTotal = Date.now();
   const ejecutor = opciones?.ejecutor ?? new EjecutorComandosReal();
   const continuarTrasFallo = opciones?.continuarTrasFallo ?? false;
+  const sanear = opciones?.sanear ?? true;
   const resultados: ResultadoGate[] = [];
 
   for (const gate of gates) {
@@ -107,8 +110,12 @@ export async function ejecutarGates(
       codigo_salida: res.codigoSalida,
       duracion_ms: res.duracionMs,
       timeout_vencido: res.timeoutVencido,
-      salida_estandar: res.salidaEstandar,
-      salida_error: res.salidaError,
+      salida_estandar: sanear
+        ? sanitizarSalidaPersistida(res.salidaEstandar)
+        : res.salidaEstandar,
+      salida_error: sanear
+        ? sanitizarSalidaPersistida(res.salidaError)
+        : res.salidaError,
       bytes_descartados_stdout: res.bytesDescartadosStdout,
       bytes_descartados_stderr: res.bytesDescartadosStderr,
     };
