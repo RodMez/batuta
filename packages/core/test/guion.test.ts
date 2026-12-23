@@ -135,6 +135,53 @@ describe("guion simulado", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("valida structuredOutput cuando tipoEsquemaSalida es architect_spec o architect_plan", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "batuta-guion-arch-"));
+    try {
+      const guion = parseGuion({
+        llamadas: [
+          {
+            structuredOutput: {
+              status: "SUCCESS",
+              summary: "Spec ok",
+              spec_markdown: "# SPEC-001\n",
+              open_questions: [],
+              blocking_question: "",
+            },
+          },
+          {
+            structuredOutput: {
+              status: "SUCCESS",
+              summary: "Plan malo",
+              plan: { subtareas: [] },
+              blocking_question: "",
+            },
+          },
+        ],
+      });
+      const runner = new RunnerGuionado(guion);
+      const rSpec = await runner.ejecutar(inputBase(), {
+        ...contextoBase(dir),
+        rol: "architect",
+        tipoEsquemaSalida: "architect_spec",
+      });
+      expect(rSpec.exito).toBe(true);
+      expect(rSpec.output).toBeNull();
+      expect((rSpec.structuredOutput as { spec_markdown: string }).spec_markdown).toContain("SPEC-001");
+
+      const rPlan = await runner.ejecutar(inputBase(), {
+        ...contextoBase(dir),
+        rol: "architect",
+        tipoEsquemaSalida: "architect_plan",
+      });
+      expect(rPlan.exito).toBe(false);
+      expect(rPlan.motivoFallo).toBe("salida_invalida");
+      expect(rPlan.errorValidacion).toMatch(/plan/i);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("listarEjecuciones", () => {

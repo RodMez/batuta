@@ -8,6 +8,11 @@ import {
   AgentOutputJsonSchema,
   AgentOutputSchema,
   AgentRole,
+  ArchitectPlanOutputJsonSchema,
+  ArchitectPlanOutputSchema,
+  ArchitectSpecOutputJsonSchema,
+  ArchitectSpecOutputSchema,
+  TipoEsquemaSalida,
 } from "./agentContract.js";
 import {
   construirEntornoLimpio,
@@ -73,12 +78,18 @@ export interface AgentCallContext {
   runId?: string;
   directorioLogs?: string;
   raizWorktrees?: string;
+  /** Esquema estructurado esperado (por defecto "default" = AgentOutputSchema). */
+  tipoEsquemaSalida?: TipoEsquemaSalida;
 }
 
 /** Resultado estructurado devuelto por un AgentRunner. */
 export interface AgentRunResult {
   exito: boolean;
   output: AgentOutput | null;
+  /** Salida validada cuando `tipoEsquemaSalida` es distinto de "default". */
+  structuredOutput?: unknown;
+  /** Detalle de error Zod cuando `motivoFallo === "salida_invalida"`. */
+  errorValidacion?: string;
   motivoFallo: MotivoFalloAgente | null;
   uso: UsoAgente;
   costoEstimado: CostoEstimado;
@@ -88,6 +99,37 @@ export interface AgentRunResult {
   reintentos: number;
   resetTime?: string | null;
   bucketsBajoUmbral?: string[];
+}
+
+/** Devuelve el JSON Schema correspondiente al selector de salida. */
+export function obtenerJsonSchemaSalida(
+  tipo: TipoEsquemaSalida = "default",
+): unknown {
+  if (tipo === "architect_spec") return ArchitectSpecOutputJsonSchema;
+  if (tipo === "architect_plan") return ArchitectPlanOutputJsonSchema;
+  return AgentOutputJsonSchema;
+}
+
+/** Valida un objeto JSON según el selector `tipoEsquemaSalida`. */
+export function validarSalidaSegunTipo(
+  valor: unknown,
+  tipo: TipoEsquemaSalida = "default",
+):
+  | { ok: true; agentOutput: AgentOutput | null; structuredOutput: unknown }
+  | { ok: false; error: string } {
+  if (tipo === "architect_spec") {
+    const r = ArchitectSpecOutputSchema.safeParse(valor);
+    if (!r.success) return { ok: false, error: formatZodError(r.error) };
+    return { ok: true, agentOutput: null, structuredOutput: r.data };
+  }
+  if (tipo === "architect_plan") {
+    const r = ArchitectPlanOutputSchema.safeParse(valor);
+    if (!r.success) return { ok: false, error: formatZodError(r.error) };
+    return { ok: true, agentOutput: null, structuredOutput: r.data };
+  }
+  const r = AgentOutputSchema.safeParse(valor);
+  if (!r.success) return { ok: false, error: formatZodError(r.error) };
+  return { ok: true, agentOutput: r.data, structuredOutput: r.data };
 }
 
 /** Interfaz inyectable común a todo runner de agentes. */
@@ -224,9 +266,13 @@ export function construirInvocacionClaudeCode(
 /**
  * Parsea e interpreta la salida cruda devuelta por la CLI de Claude Code.
  */
-export function parsearSalidaClaudeCode(salidaTexto: string): {
+export function parsearSalidaClaudeCode(
+  salidaTexto: string,
+  tipoEsquemaSalida: TipoEsquemaSalida = "default",
+): {
   exito: boolean;
   agentOutput: AgentOutput | null;
+  structuredOutput?: unknown;
   motivoFallo: MotivoFalloAgente | null;
   uso: UsoAgente;
   errorValidacion?: string;
@@ -339,22 +385,23 @@ export function parsearSalidaClaudeCode(salidaTexto: string): {
     }
   }
 
-  // Validar con Zod
-  const parseResult = AgentOutputSchema.safeParse(valorAValidar);
-  if (!parseResult.success) {
+  // Validar con Zod según el tipo de esquema solicitado
+  const validacion = validarSalidaSegunTipo(valorAValidar, tipoEsquemaSalida);
+  if (!validacion.ok) {
     return {
       exito: false,
       agentOutput: null,
       motivoFallo: "salida_invalida",
       uso,
-      errorValidacion: formatZodError(parseResult.error),
+      errorValidacion: validacion.error,
       rawJson,
     };
   }
 
   return {
     exito: true,
-    agentOutput: parseResult.data,
+    agentOutput: validacion.agentOutput,
+    structuredOutput: validacion.structuredOutput,
     motivoFallo: null,
     uso,
     rawJson,
@@ -515,6 +562,8 @@ export class ClaudeCodeRunner implements AgentRunner {
 
     let reintentos = 0;
     const promptActual = contexto.prompt;
+    const tipoEsquema = contexto.tipoEsquemaSalida ?? "default";
+    const esquemaJson = obtenerJsonSchemaSalida(tipoEsquema);
     let turnosStreaming = 0;
     let tokensEntradaStreaming = 0;
     let tokensSalidaStreaming = 0;
@@ -529,7 +578,7 @@ export class ClaudeCodeRunner implements AgentRunner {
           budgetLimitUsd: input.budget_limit_usd,
           maxSteps,
         },
-        esquemaJson: AgentOutputJsonSchema,
+        esquemaJson,
         promptSistema: contexto.promptSistema,
       });
 
@@ -617,7 +666,10 @@ export class ClaudeCodeRunner implements AgentRunner {
       };
     }
 
-    let interpretacion = parsearSalidaClaudeCode(resultadoCmd.salidaEstandar);
+    let interpretacion = parsearSalidaClaudeCode(
+      resultadoCmd.salidaEstandar,
+      tipoEsquema,
+    );
 
     // 2. Si falló por salida inválida, reintentar una sola vez con el mensaje de error Zod
     if (interpretacion.motivoFallo === "salida_invalida" && interpretacion.errorValidacion) {
@@ -673,7 +725,10 @@ export class ClaudeCodeRunner implements AgentRunner {
         };
       }
 
-      interpretacion = parsearSalidaClaudeCode(resultadoCmd.salidaEstandar);
+      interpretacion = parsearSalidaClaudeCode(
+        resultadoCmd.salidaEstandar,
+        tipoEsquema,
+      );
     }
 
     // 3. Batuta aplica el límite de turnos aunque la herramienta lo ignore
@@ -713,6 +768,8 @@ export class ClaudeCodeRunner implements AgentRunner {
     return {
       exito: interpretacion.exito,
       output: interpretacion.agentOutput,
+      structuredOutput: interpretacion.structuredOutput,
+      errorValidacion: interpretacion.errorValidacion,
       motivoFallo: interpretacion.motivoFallo,
       uso: interpretacion.uso,
       costoEstimado,

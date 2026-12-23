@@ -782,4 +782,48 @@ describe("cargarPlantillaPrompt", () => {
       await rm(res.rutaLog, { force: true });
     }
   });
+
+  it("ClaudeCodeRunner soporta tipoEsquemaSalida architect_spec", async () => {
+    let argsCapturados: readonly string[] = [];
+    const ejecutorMock: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("no esperado");
+      },
+      ejecutarArgs: async (_bin, args) => {
+        argsCapturados = args;
+        return {
+          codigoSalida: 0,
+          salidaEstandar: JSON.stringify({
+            type: "result",
+            is_error: false,
+            num_turns: 1,
+            usage: { input_tokens: 100, output_tokens: 50 },
+            result: JSON.stringify({
+              status: "SUCCESS",
+              summary: "Spec generada",
+              spec_markdown: "# SPEC-001\n",
+              open_questions: [],
+              blocking_question: "",
+            }),
+          }),
+          salidaError: "",
+          duracionMs: 10,
+          timeoutVencido: false,
+        };
+      },
+    };
+    const runner = new ClaudeCodeRunner(ejecutorMock);
+    const res = await runner.ejecutar(crearInputPrueba(), {
+      ...crearContextoPrueba(),
+      rol: "architect",
+      tipoEsquemaSalida: "architect_spec",
+    });
+    expect(res.exito).toBe(true);
+    expect(res.output).toBeNull();
+    expect((res.structuredOutput as { spec_markdown: string }).spec_markdown).toContain("SPEC-001");
+    expect(argsCapturados.join(" ")).toContain("spec_markdown");
+    if (existsSync(res.rutaLog)) {
+      await rm(res.rutaLog, { force: true });
+    }
+  });
 });
