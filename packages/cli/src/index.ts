@@ -79,7 +79,7 @@ export function createProgram(
   program
     .command("run")
     .description("Crea una ejecución y la ejecuta hasta la siguiente pausa o el final")
-    .argument("[brief]", "Brief (reservado; aún no disponible, usa --spec y --plan)")
+    .argument("[brief]", "Archivo brief.md (el agente architect genera spec.md y plan.json)")
     .option("--spec <fichero>", "Especificación escrita a mano (spec.md)")
     .option("--plan <fichero>", "Plan escrito a mano (plan.json)")
     .option("--config <fichero>", "Configuración (por defecto, batuta.yaml en el repo)")
