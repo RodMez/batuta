@@ -172,4 +172,20 @@ describe("plan (CA-1)", () => {
     });
     expect(ok.subtareas[0]?.id).toBe("SUB_01.a-2");
   });
+
+  it("WP-08a (C-09): rechaza subtarea con archivos vacío", () => {
+    expect(() =>
+      parsePlan({
+        subtareas: [
+          {
+            id: "SUB-01",
+            titulo: "Vacia",
+            archivos: [],
+            criterios: ["CA-1"],
+            complejidad: "baja",
+          },
+        ],
+      }),
+    ).toThrow(/archivos/i);
+  });
 });

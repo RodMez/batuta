@@ -20,7 +20,9 @@ export const SubtaskSchema = z.strictObject({
       "Id de subtarea inválido: usa solo letras, números, punto, guión o guión bajo (máx. 64 caracteres, empezando por letra o número)",
     ),
   titulo: z.string().min(1),
-  archivos: z.array(z.string().min(1)),
+  archivos: z
+    .array(z.string().min(1))
+    .min(1, "Debe listar al menos un archivo permitido"),
   criterios: z.array(z.string().min(1)),
   complejidad: TaskComplexitySchema,
   descripcion: z.string().optional(),
