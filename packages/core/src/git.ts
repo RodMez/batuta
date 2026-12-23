@@ -132,6 +132,15 @@ export function compararVersiones(
  * Comprueba si un buffer corresponde a un archivo binario
  * (heurística estándar de Git: presencia de byte nulo 0x00).
  */
+function asegurarExitoGit(res: ResultadoComando, subcomando: string): void {
+  if (res.codigoSalida !== 0) {
+    const detalle = (res.salidaError || res.salidaEstandar).trim().slice(0, 500);
+    throw new Error(
+      `Error en git ${subcomando} (código ${res.codigoSalida}): ${detalle}`,
+    );
+  }
+}
+
 export function esArchivoBinario(buffer: Buffer): boolean {
   const limite = Math.min(buffer.length, 8000);
   for (let i = 0; i < limite; i++) {
@@ -557,7 +566,7 @@ export class ModuloGitReal implements ModuloGit {
       );
     }
 
-    // Comprobar si hay cambios staged
+    // Comprobar si hay cambios staged (0 = sin cambios, 1 = hay cambios, >1 o <0/null = error)
     const resDiff = await this.ejecutarGit(["diff", "--cached", "--quiet"], rutaNorm);
     if (resDiff.codigoSalida === 0) {
       return {
@@ -565,6 +574,12 @@ export class ModuloGitReal implements ModuloGit {
         hash: null,
         mensaje: "No hay cambios para confirmar",
       };
+    }
+    if (resDiff.codigoSalida !== 1) {
+      const detalle = (resDiff.salidaError || resDiff.salidaEstandar).trim().slice(0, 500);
+      throw new Error(
+        `Error en git diff --cached --quiet (código ${resDiff.codigoSalida}): ${detalle}`,
+      );
     }
 
     const nombre = identidad?.nombre ?? IDENTIDAD_BATUTA_POR_DEFECTO.nombre;
@@ -600,6 +615,7 @@ export class ModuloGitReal implements ModuloGit {
     }
 
     const resHead = await this.ejecutarGit(["rev-parse", "HEAD"], rutaNorm);
+    asegurarExitoGit(resHead, "rev-parse HEAD");
     const hash = resHead.salidaEstandar.trim();
 
     return {
@@ -630,6 +646,7 @@ export class ModuloGitReal implements ModuloGit {
       ],
       rutaNorm,
     );
+    asegurarExitoGit(resNumstat, "diff --numstat");
     const cambiosTracked = parsearNumstatZ(resNumstat.salidaEstandar);
 
     // 2. Obtener líneas añadidas de texto con diff -U0
@@ -646,6 +663,7 @@ export class ModuloGitReal implements ModuloGit {
       ],
       rutaNorm,
     );
+    asegurarExitoGit(resDiffU0, "diff -U0");
     const lineasAnadidasMap = parsearLineasAnadidasDiff(resDiffU0.salidaEstandar);
 
     // Mapa para consolidar cambios por ruta relativa
@@ -666,6 +684,7 @@ export class ModuloGitReal implements ModuloGit {
       ["-c", "core.quotepath=false", "status", "--porcelain=v1", "-z", "-uall"],
       rutaNorm,
     );
+    asegurarExitoGit(resStatus, "status");
     const tokensStatus = resStatus.salidaEstandar.split("\0");
 
     for (const token of tokensStatus) {
