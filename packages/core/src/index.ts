@@ -293,12 +293,15 @@ export type {
   UsoAgente,
 } from "./agentRunner.js";
 export {
+  resolverDentro,
+  sanitizarTaskIdParaArchivo,
+} from "./rutasSeguras.js";
+export {
   AntigravityRunner,
   construirEntornoSesionAgy,
   esWorktreeValido,
   LIMITE_LONGITUD_PROMPT_AGY,
   obtenerVariablesSesionAgy,
-  sanitizarTaskIdParaArchivo,
   VARIABLES_ENTORNO_AGY,
 } from "./antigravityRunner.js";
 export type {

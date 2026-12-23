@@ -1,8 +1,8 @@
 import { mkdir, writeFile, unlink } from "node:fs/promises";
-import { createHash } from "node:crypto";
 import { dirname, join, resolve, relative, isAbsolute, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
+import { sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
 import {
   AgentInput,
   AgentOutput,
@@ -155,13 +155,7 @@ function esMismaRuta(a: string, b: string): boolean {
   return false;
 }
 
-/** Sanitiza un task_id para uso seguro en nombres de archivo (H-A1). */
-export function sanitizarTaskIdParaArchivo(taskId: string): string {
-  if (/^[A-Za-z0-9_-]{1,64}$/.test(taskId)) {
-    return taskId;
-  }
-  return createHash("sha256").update(taskId, "utf8").digest("hex").slice(0, 16);
-}
+export { sanitizarTaskIdParaArchivo };
 
 /**
  * Runner de agentes que ejecuta cada paso invocando el binario oficial `agy`
