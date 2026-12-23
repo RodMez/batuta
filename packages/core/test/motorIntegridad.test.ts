@@ -315,4 +315,63 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
       expect(progreso.subtareas[0]?.firmas[0]).toMatch(/^agente:sin_cambios:/);
     }
   });
+
+  it("WP-05c (C-04): preparación fallida redacta secretos en preparacion.log, eventos y motivoFallo", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const reloj = crearRelojFijo();
+    const dirBatuta = "/batuta";
+    const store = new RunStore(dirBatuta, fs, reloj);
+    const secreto = `sk-${"m".repeat(30)}`;
+    const ejecutor: EjecutorComandos = {
+      ejecutar: async () => ({
+        codigoSalida: 1,
+        salidaEstandar: `stdout con ${secreto}`,
+        salidaError: `stderr con ${secreto}`,
+        duracionMs: 5,
+        timeoutVencido: false,
+      }),
+      ejecutarArgs: async () => ({
+        codigoSalida: 0,
+        salidaEstandar: "",
+        salidaError: "",
+        duracionMs: 1,
+        timeoutVencido: false,
+      }),
+    };
+    const motor = new MotorFlujo({
+      runner: crearRunnerExito(),
+      git: crearGitMock({ listarCambios: async () => [] }),
+      ejecutor,
+      store,
+      reloj,
+      notificador: new NotificadorNulo(),
+      fs,
+    });
+
+    const config = parseBatutaConfig({
+      ...(configSinAprobaciones() as unknown as Record<string, unknown>),
+      preparacion: ["npm ci"],
+    } as unknown as Parameters<typeof parseBatutaConfig>[0]);
+    const res = await motor.iniciar({
+      config,
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+
+    expect(res.resultado).toBe("fallida");
+    if (res.resultado === "fallida") {
+      expect(res.motivo).not.toContain(secreto);
+      expect(res.motivo).toContain("[REDACTADO]");
+    }
+    const logPrep =
+      fs.verArchivo(`${dirBatuta}/runs/${res.runId}/reports/preparacion.log`) ?? "";
+    expect(logPrep).not.toContain(secreto);
+    expect(logPrep).toContain("[REDACTADO]");
+    const eventos =
+      fs.verArchivo(`${dirBatuta}/runs/${res.runId}/events.jsonl`) ?? "";
+    expect(eventos).not.toContain(secreto);
+  });
 });

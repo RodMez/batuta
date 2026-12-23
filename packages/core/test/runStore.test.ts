@@ -362,4 +362,19 @@ describe("almacén de ejecución (CA-1, CA-3, CA-5, CA-6)", () => {
     const lectura = await store.leer(runId);
     expect(rebuildState(lectura.eventos)).toEqual(resultado.estado);
   });
+
+  it("WP-05c (C-04): RunStore.agregar sanea secretos y trunca cadenas en payload", async () => {
+    const { fs, store } = nuevoStore();
+    const runId = await store.iniciarEjecucion();
+    const secreto = `ghp_${"k".repeat(30)}`;
+    await store.agregar(runId, {
+      tipo: "ejecucion_fallida",
+      payload: {
+        motivo: `token=${secreto}`,
+      },
+    });
+    const crudo = fs.verArchivo(rutaEventos(BATUTA, runId)) ?? "";
+    expect(crudo).not.toContain(secreto);
+    expect(crudo).toContain("[REDACTADO]");
+  });
 });
