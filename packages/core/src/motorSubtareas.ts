@@ -36,6 +36,17 @@ import { resolverDentro, sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
 import { seleccionarModelo } from "./seleccionModelo.js";
 import { rutaEspera } from "./motorRutas.js";
 
+/**
+ * Rutas protegidas por defecto aplicadas siempre por el motor aunque
+ * `config.rutas_prohibidas` esté vacía (ADR 024 / C-09).
+ */
+export const RUTAS_PROTEGIDAS_POR_DEFECTO: readonly string[] = [
+  ".git*",
+  ".github/",
+  "batuta.yaml",
+  ".env*",
+];
+
 export function decidirRolReintento(
   sub: ProgresoSubtarea,
   maxIntentos: number,
@@ -577,8 +588,11 @@ export async function evaluarExito(
     );
   }
 
+  const rutasProhibidas = Array.from(
+    new Set([...RUTAS_PROTEGIDAS_POR_DEFECTO, ...config.rutas_prohibidas]),
+  );
   const violaciones = evaluarDiff(cambios, {
-    rutasProhibidas: config.rutas_prohibidas,
+    rutasProhibidas,
     archivosPermitidos: subtarea.archivos,
     maxLineasDiff: config.limites.lineas_de_diff_max,
     detectarSecretos: true,

@@ -415,4 +415,54 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
     const resLinux = await ejecutarConPlataforma("linux");
     expect(resLinux.resultado).toBe("fallida");
   });
+
+  it("WP-08c (C-09): bloquea rutas protegidas por defecto aunque rutas_prohibidas esté vacía", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const reloj = crearRelojFijo();
+    const dirBatuta = "/batuta";
+    const store = new RunStore(dirBatuta, fs, reloj);
+    const planCi = {
+      subtareas: [
+        {
+          id: "SUB-01",
+          titulo: "Editar workflow",
+          archivos: [".github/workflows/ci.yml"],
+          criterios: ["c1"],
+          complejidad: "baja",
+        },
+      ],
+    };
+    const motor = new MotorFlujo({
+      runner: crearRunnerExito(),
+      git: crearGitMock({
+        listarCambios: async () => [
+          {
+            ruta: ".github/workflows/ci.yml",
+            lineasAnadidas: 1,
+            lineasEliminadas: 0,
+            lineasAnadidasTexto: ["name: ci"],
+          },
+        ],
+      }),
+      ejecutor: crearEjecutorOk(),
+      store,
+      reloj,
+      notificador: new NotificadorNulo(),
+      fs,
+    });
+    const res = await motor.iniciar({
+      config: configSinAprobaciones(),
+      specContenido: "# spec\n",
+      planContenido: planCi,
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+    expect(res.resultado).toBe("fallida");
+    const lectura = await store.leer(res.runId);
+    const eventoDiff = lectura.eventos.find(
+      (e) => e.tipo === "gate_ejecutado" && e.payload.nombre === "politica-diff",
+    );
+    expect(eventoDiff?.payload.resultado).toBe("falla");
+  });
 });
