@@ -1,5 +1,9 @@
-import type { AgentRole } from "./agentContract.js";
-import { AgentOutputJsonSchema } from "./agentContract.js";
+import {
+  AgentOutputJsonSchema,
+  ArchitectPlanOutputJsonSchema,
+  ArchitectSpecOutputJsonSchema,
+  type AgentRole,
+} from "./agentContract.js";
 import { cargarPlantillaPrompt } from "./agentRunner.js";
 import type { Subtask } from "./plan.js";
 
@@ -75,5 +79,74 @@ export function construirPromptCortoAgy(
     `Instrucción: Solo toca permitidos y responde según esquema.`,
   ].filter(Boolean);
 
+  return lineas.join("\n");
+}
+
+export interface RutasContextoArchitectAgy {
+  briefRel: string;
+  specRel?: string;
+  feedbackRel?: string;
+  reglasRepoRel?: string;
+}
+
+/**
+ * Prompt completo para `architect` (por ejemplo en `claude-code`), usando la
+ * plantilla `packages/core/prompts/architect.md` y el esquema correspondiente.
+ */
+export async function construirPromptArchitect(
+  fase: "spec" | "plan",
+  datos: {
+    brief: string;
+    spec?: string;
+    reglasRepo: string;
+    feedback?: string;
+    respuestaUsuario?: string;
+  },
+): Promise<string> {
+  const esquema =
+    fase === "spec"
+      ? ArchitectSpecOutputJsonSchema
+      : ArchitectPlanOutputJsonSchema;
+  const tarea =
+    fase === "spec"
+      ? `Generar spec.md en el campo spec_markdown a partir del brief:\n\n${datos.brief}`
+      : `Generar plan.json en el campo plan a partir de la spec aprobada y del brief.\nReglas obligatorias del plan: cada id cumple ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ y archivos tiene al menos 1 ruta.\n\nBrief:\n${datos.brief}`;
+  let prompt = await cargarPlantillaPrompt("architect", {
+    subtarea: tarea,
+    spec: datos.spec ?? "Aún no existe spec.md: debes generarla desde el brief.",
+    reglas_repo: datos.reglasRepo,
+    archivos_permitidos: "Solo lectura del repositorio (no editar ningún archivo).",
+    esquema_salida: JSON.stringify(esquema),
+  });
+  if (datos.respuestaUsuario && datos.respuestaUsuario.trim().length > 0) {
+    prompt += `\n\n## Respuesta a tu pregunta bloqueante\n${datos.respuestaUsuario}`;
+  }
+  if (datos.feedback && datos.feedback.trim().length > 0) {
+    prompt += `\n\n## Error de validación anterior\n${datos.feedback}`;
+  }
+  return prompt;
+}
+
+/**
+ * Prompt corto (<500 caracteres en uso típico) para `architect` bajo `agy`.
+ */
+export function construirPromptCortoArchitectAgy(
+  fase: "spec" | "plan",
+  rutas: RutasContextoArchitectAgy,
+): string {
+  const objetivo =
+    fase === "spec"
+      ? "Lee el brief y devuelve spec_markdown según el esquema (no escribas archivos)."
+      : "Lee la spec aprobada y devuelve plan según el esquema (id ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$, archivos no vacío; no escribas archivos).";
+  const lineas = [
+    `Rol: architect (SOLO LECTURA, fase: ${fase}).`,
+    `Contexto:`,
+    `- Brief: "${rutas.briefRel}"`,
+    rutas.specRel ? `- Spec: "${rutas.specRel}"` : "",
+    rutas.reglasRepoRel ? `- Reglas: "${rutas.reglasRepoRel}"` : "",
+    rutas.feedbackRel ? `- Feedback: "${rutas.feedbackRel}"` : "",
+    `Restriccion de sandbox: No ejecutes comandos ni modifiques archivos del repositorio.`,
+    `Instrucción: ${objetivo}`,
+  ].filter(Boolean);
   return lineas.join("\n");
 }

@@ -10,7 +10,10 @@ import type {
   MotivoFalloAgente,
   UsoAgente,
 } from "./agentRunner.js";
-import { MotivoFalloAgenteSchema } from "./agentRunner.js";
+import {
+  MotivoFalloAgenteSchema,
+  validarSalidaSegunTipo,
+} from "./agentRunner.js";
 import { formatZodError } from "./validation.js";
 
 /**
@@ -21,6 +24,8 @@ import { formatZodError } from "./validation.js";
 export const GuionLlamadaSchema = z.strictObject({
   esperaMs: z.number().int().nonnegative().default(0),
   output: AgentOutputSchema.optional(),
+  /** Salida estructurada alternativa (p. ej. architect_spec / architect_plan). */
+  structuredOutput: z.unknown().optional(),
   fallo: MotivoFalloAgenteSchema.optional(),
   uso: z
     .strictObject({
@@ -129,6 +134,28 @@ export class RunnerGuionado implements AgentRunner {
 
     if (paso.fallo) {
       return { ...baseResultado, exito: false, output: null, motivoFallo: paso.fallo };
+    }
+    const tipoEsquema = contexto.tipoEsquemaSalida ?? "default";
+    if (tipoEsquema !== "default") {
+      const validacion = validarSalidaSegunTipo(
+        paso.structuredOutput,
+        tipoEsquema,
+      );
+      if (!validacion.ok) {
+        return {
+          ...baseResultado,
+          exito: false,
+          output: null,
+          motivoFallo: "salida_invalida",
+          errorValidacion: validacion.error,
+        };
+      }
+      return {
+        ...baseResultado,
+        exito: true,
+        output: null,
+        structuredOutput: validacion.structuredOutput,
+      };
     }
     const output: AgentOutput = paso.output ?? {
       status: "SUCCESS",

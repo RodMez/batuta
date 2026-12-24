@@ -6,8 +6,7 @@ import { sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
 import {
   AgentInput,
   AgentOutput,
-  AgentOutputJsonSchema,
-  AgentOutputSchema,
+  TipoEsquemaSalida,
 } from "./agentContract.js";
 import {
   AgentCallContext,
@@ -16,7 +15,9 @@ import {
   calcularCostoEstimado,
   CostoEstimado,
   MotivoFalloAgente,
+  obtenerJsonSchemaSalida,
   UsoAgente,
+  validarSalidaSegunTipo,
 } from "./agentRunner.js";
 import {
   EjecutorComandos,
@@ -25,7 +26,6 @@ import {
 } from "./commandRunner.js";
 import { CuotaManager, EvaluacionCuota } from "./cuotaManager.js";
 import { ofuscarSecretos } from "./diffPolicy.js";
-import { formatZodError } from "./validation.js";
 
 /** Límite de seguridad de longitud para el prompt pasado por -p (evita límite de ~32k en Windows). */
 export const LIMITE_LONGITUD_PROMPT_AGY = 4000;
@@ -289,9 +289,11 @@ export class AntigravityRunner implements AgentRunner {
     }
 
     // 3. Escribir el esquema JSON a un archivo temporal para evitar problemas de escape en Windows
+    const tipoEsquema = contexto.tipoEsquemaSalida ?? "default";
+    const esquemaJson = obtenerJsonSchemaSalida(tipoEsquema);
     const idSchema = randomUUID();
     const rutaSchema = join(tmpdir(), `batuta-schema-${idSchema}.json`);
-    await writeFile(rutaSchema, JSON.stringify(AgentOutputJsonSchema), {
+    await writeFile(rutaSchema, JSON.stringify(esquemaJson), {
       encoding: "utf8",
       mode: 0o600,
     });
@@ -449,7 +451,10 @@ export class AntigravityRunner implements AgentRunner {
       }
 
       // Parsear e interpretar salida JSON
-      const interpretacion = this.interpretarSalidaAgy(resultadoCmd.salidaEstandar);
+      const interpretacion = this.interpretarSalidaAgy(
+        resultadoCmd.salidaEstandar,
+        tipoEsquema,
+      );
 
       // Control del límite de pasos (turnos) si se definieron
       const maxSteps = contexto.limites?.maxSteps;
@@ -486,6 +491,8 @@ export class AntigravityRunner implements AgentRunner {
       return {
         exito: interpretacion.exito,
         output: interpretacion.agentOutput,
+        structuredOutput: interpretacion.structuredOutput,
+        errorValidacion: interpretacion.errorValidacion,
         motivoFallo: interpretacion.motivoFallo,
         uso: interpretacion.uso,
         costoEstimado,
@@ -509,9 +516,13 @@ export class AntigravityRunner implements AgentRunner {
    * Regla de oro (ADR 011 / ADR 002): Ignora el `status` de nivel superior de agy
    * y valida exclusivamente `structured_output` con Zod.
    */
-  private interpretarSalidaAgy(salidaEstandar: string): {
+  private interpretarSalidaAgy(
+    salidaEstandar: string,
+    tipoEsquema: TipoEsquemaSalida = "default",
+  ): {
     exito: boolean;
     agentOutput: AgentOutput | null;
+    structuredOutput?: unknown;
     motivoFallo: MotivoFalloAgente | null;
     uso: UsoAgente;
     errorValidacion?: string;
@@ -551,20 +562,21 @@ export class AntigravityRunner implements AgentRunner {
       };
     }
 
-    const validacion = AgentOutputSchema.safeParse(structuredOutput);
-    if (!validacion.success) {
+    const validacion = validarSalidaSegunTipo(structuredOutput, tipoEsquema);
+    if (!validacion.ok) {
       return {
         exito: false,
         agentOutput: null,
         motivoFallo: "salida_invalida",
         uso,
-        errorValidacion: formatZodError(validacion.error),
+        errorValidacion: validacion.error,
       };
     }
 
     return {
       exito: true,
-      agentOutput: validacion.data,
+      agentOutput: validacion.agentOutput,
+      structuredOutput: validacion.structuredOutput,
       motivoFallo: null,
       uso,
     };

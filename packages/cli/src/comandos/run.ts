@@ -65,38 +65,56 @@ async function ejecutarRunInterno(
   args: ArgsRun,
   entorno: EntornoCLI,
 ): Promise<ResultadoCLI> {
-  if (args.brief) {
+  const modoBrief = args.brief !== undefined;
+  const tieneManual = args.spec !== undefined || args.plan !== undefined;
+
+  if (modoBrief && tieneManual) {
     throw new Error(
-      "«brief» aún no está disponible: usa --spec <spec.md> y --plan <plan.json> (el agente architect llega en el hito 8).",
+      "Argumentos ambiguos: usa <brief.md> O --spec <spec.md> --plan <plan.json>, no ambos.",
     );
   }
-  if (!args.spec) throw new Error("Falta --spec <spec.md>.");
-  if (!args.plan) throw new Error("Falta --plan <plan.json>.");
+  if (!modoBrief) {
+    if (!args.spec) throw new Error("Falta <brief.md> o --spec <spec.md>.");
+    if (!args.plan) throw new Error("Falta --plan <plan.json>.");
+  }
 
   const repoDir = resolverRepo(args.repoDir);
   const configPath = rutaConfig(repoDir, args.configPath);
 
-  let specContenido: string;
-  try {
-    specContenido = await entorno.fs.leerArchivo(args.spec);
-  } catch {
-    throw new Error(`No se puede leer la spec en "${args.spec}".`);
-  }
+  let briefContenido: string | undefined;
+  let specContenido: string | undefined;
   let planContenido: unknown;
-  try {
-    const textoPlan = await entorno.fs.leerArchivo(args.plan);
-    planContenido = JSON.parse(textoPlan) as unknown;
-  } catch {
-    throw new Error(`No se puede leer el plan en "${args.plan}" (debe ser JSON válido).`);
+
+  if (modoBrief) {
+    try {
+      briefContenido = await entorno.fs.leerArchivo(args.brief!);
+    } catch {
+      throw new Error(`No se puede leer el brief en "${args.brief}".`);
+    }
+    if (briefContenido.trim().length === 0) {
+      throw new Error(`El brief en "${args.brief}" está vacío.`);
+    }
+  } else {
+    try {
+      specContenido = await entorno.fs.leerArchivo(args.spec!);
+    } catch {
+      throw new Error(`No se puede leer la spec en "${args.spec}".`);
+    }
+    try {
+      const textoPlan = await entorno.fs.leerArchivo(args.plan!);
+      planContenido = JSON.parse(textoPlan) as unknown;
+    } catch {
+      throw new Error(`No se puede leer el plan en "${args.plan}" (debe ser JSON válido).`);
+    }
+    let planValido;
+    try {
+      planValido = parsePlan(planContenido);
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : String(error);
+      throw new Error(`Plan inválido: ${detalle}`);
+    }
+    void planValido;
   }
-  let planValido;
-  try {
-    planValido = parsePlan(planContenido);
-  } catch (error) {
-    const detalle = error instanceof Error ? error.message : String(error);
-    throw new Error(`Plan inválido: ${detalle}`);
-  }
-  void planValido;
 
   const reglasRepo = await leerReglasRepo(repoDir);
   await asegurarExclusionBatuta(entorno, repoDir);
@@ -130,14 +148,25 @@ async function ejecutarRunInterno(
     notificador: entorno.notificador,
     fs: entorno.fs,
   });
-  const resultado = await motor.iniciar({
-    config,
-    specContenido,
-    planContenido,
-    reglasRepo,
-    directorioRepo: repoDir,
-    dirBatuta,
-    refBase: args.base,
-  });
+  const resultado = await motor.iniciar(
+    modoBrief
+      ? {
+          config,
+          briefContenido,
+          reglasRepo,
+          directorioRepo: repoDir,
+          dirBatuta,
+          refBase: args.base,
+        }
+      : {
+          config,
+          specContenido,
+          planContenido,
+          reglasRepo,
+          directorioRepo: repoDir,
+          dirBatuta,
+          refBase: args.base,
+        },
+  );
   return presentarResultado(resultado, dirBatuta);
 }

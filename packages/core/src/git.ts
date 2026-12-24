@@ -678,15 +678,43 @@ export class ModuloGitReal implements ModuloGit {
     const rutaNorm = resolve(rutaWorktree);
     await this.validarWorktreeBatuta(rutaNorm);
 
-    // Preparar todos los cambios excluyendo .batuta/ (defensa principal C-02).
-    const resAdd = await this.ejecutarGit(
-      ["add", "-A", "--", ".", ":(exclude).batuta"],
+    // Preparar todos los cambios fuera de .batuta/ por lista explícita de rutas:
+    // evita el fallo de Git 2.51 cuando `:(exclude).batuta` choca con `.batuta/` en info/exclude.
+    const resStatus = await this.ejecutarGit(
+      ["-c", "core.quotepath=false", "status", "--porcelain=v1", "-z", "-uall"],
       rutaNorm,
     );
-    if (resAdd.codigoSalida !== 0) {
-      throw new Error(
-        `Error al preparar archivos para commit en "${rutaNorm}": ${resAdd.salidaError}`,
-      );
+    asegurarExitoGit(resStatus, "status");
+    const tokens = resStatus.salidaEstandar.split("\0");
+    const rutasAStagear: string[] = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (!token || token.length < 4) continue;
+      const xy = token.slice(0, 2);
+      const ruta = token.slice(3);
+      const norm = ruta.replace(/\\/g, "/");
+      if (norm !== ".batuta" && !norm.startsWith(".batuta/")) {
+        rutasAStagear.push(ruta);
+      }
+      if ((xy.includes("R") || xy.includes("C")) && i + 1 < tokens.length) {
+        const origen = tokens[++i];
+        if (origen) {
+          const origNorm = origen.replace(/\\/g, "/");
+          if (origNorm !== ".batuta" && !origNorm.startsWith(".batuta/")) {
+            rutasAStagear.push(origen);
+          }
+        }
+      }
+    }
+    const rutasUnicas = Array.from(new Set(rutasAStagear));
+    for (let i = 0; i < rutasUnicas.length; i += 100) {
+      const lote = rutasUnicas.slice(i, i + 100);
+      const resAdd = await this.ejecutarGit(["add", "-A", "--", ...lote], rutaNorm);
+      if (resAdd.codigoSalida !== 0) {
+        throw new Error(
+          `Error al preparar archivos para commit en "${rutaNorm}": ${resAdd.salidaError}`,
+        );
+      }
     }
 
     // Comprobar si hay cambios staged (0 = sin cambios, 1 = hay cambios, >1 o <0/null = error)

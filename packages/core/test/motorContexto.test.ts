@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   EjecutorComandosReal,
   ModuloGitReal,
+  construirPromptCortoArchitectAgy,
+  escribirContextoArchitectEnWorktree,
   escribirContextoEnWorktree,
   sistemaArchivosNode,
 } from "../src/index.js";
@@ -136,4 +138,34 @@ describe("exclusión de .batuta en worktrees (C-02, C-11)", () => {
 
     await git.eliminarWorktree(info.ruta);
   }, 60_000);
+
+  it("escribirContextoArchitectEnWorktree escribe brief y limpia obsoletos y prompt corto cabe en <500 chars", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const wt = resolve("wt-arch");
+    const r1 = await escribirContextoArchitectEnWorktree(fs, wt, {
+      brief: "# Brief",
+      spec: "# Spec",
+      feedback: "error previo",
+      reglasRepo: "reglas",
+    });
+    expect(fs.verArchivo(join(r1.dirContexto, "brief.md"))).toBe("# Brief");
+    expect(fs.verArchivo(join(r1.dirContexto, "spec.md"))).toBe("# Spec");
+    expect(fs.verArchivo(join(r1.dirContexto, "feedback.md"))).toContain("error previo");
+
+    const promptPlan = construirPromptCortoArchitectAgy("plan", {
+      briefRel: r1.briefRutaRel,
+      specRel: r1.specRutaRel,
+      feedbackRel: r1.feedbackRutaRel,
+      reglasRepoRel: r1.reglasRepoRutaRel,
+    });
+    expect(promptPlan.length).toBeLessThan(500);
+    expect(promptPlan).toContain("SOLO LECTURA");
+    expect(promptPlan).toContain("Restriccion de sandbox:");
+
+    // Segunda llamada sin feedback/spec/reglas debe borrar obsoletos.
+    await escribirContextoArchitectEnWorktree(fs, wt, { brief: "# Brief 2" });
+    expect(fs.verArchivo(join(r1.dirContexto, "spec.md"))).toBeUndefined();
+    expect(fs.verArchivo(join(r1.dirContexto, "feedback.md"))).toBeUndefined();
+    expect(fs.verArchivo(join(r1.dirContexto, "AGENTS.md"))).toBeUndefined();
+  });
 });

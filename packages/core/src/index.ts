@@ -21,15 +21,28 @@ export {
   AgentStatusSchema,
   AGENT_ROLES,
   AGENT_STATUSES,
+  ARCHITECT_STATUSES,
+  ArchitectPlanOutputJsonSchema,
+  ArchitectPlanOutputSchema,
+  ArchitectSpecOutputJsonSchema,
+  ArchitectSpecOutputSchema,
+  ArchitectStatusSchema,
   parseAgentInput,
   parseAgentOutput,
+  parseArchitectPlanOutput,
+  parseArchitectSpecOutput,
   ReportedCheckSchema,
+  TIPO_ESQUEMA_SALIDA_VALUES,
 } from "./agentContract.js";
 export type {
   AgentOutput,
   AgentRole,
   AgentStatus,
+  ArchitectPlanOutput,
+  ArchitectSpecOutput,
+  ArchitectStatus,
   ReportedCheck,
+  TipoEsquemaSalida,
 } from "./agentContract.js";
 export {
   BatutaConfigSchema,
@@ -220,20 +233,32 @@ export type {
   ProgresoSubtarea,
   ResultadoMotor,
 } from "./motorTipos.js";
-export { siguientePaso, progresoInicial } from "./motorDecision.js";
+export {
+  progresoInicial,
+  progresoInicialDesdeBrief,
+  siguientePaso,
+} from "./motorDecision.js";
 export {
   construirPrompt,
+  construirPromptArchitect,
   construirPromptCortoAgy,
+  construirPromptCortoArchitectAgy,
   describirSubtarea,
 } from "./motorPrompts.js";
-export type { RutasContextoAgy } from "./motorPrompts.js";
+export type {
+  RutasContextoAgy,
+  RutasContextoArchitectAgy,
+} from "./motorPrompts.js";
 export {
   asegurarExclusionBatuta,
+  escribirContextoArchitectEnWorktree,
   escribirContextoEnWorktree,
   resolverRutaExcludeGit,
 } from "./motorContexto.js";
 export type {
+  ContextoArchitectWorktree,
   ContextoArchivosWorktree,
+  ResultadoContextoArchitect,
   ResultadoContextoArchivos,
 } from "./motorContexto.js";
 export {
@@ -251,6 +276,10 @@ export {
   textoSolicitud,
 } from "./motorAprobaciones.js";
 export {
+  ejecutarArchitectPlan,
+  ejecutarArchitectSpec,
+} from "./motorArchitect.js";
+export {
   decidirRolReintento,
   ejecutarSubtarea,
   evaluarExito,
@@ -263,6 +292,7 @@ export {
   leerConfigRun,
   leerProgreso,
   leerReglasRepo,
+  rutaBrief,
   rutaConfig,
   rutaEspera,
   rutaMotor,

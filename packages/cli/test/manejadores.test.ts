@@ -377,10 +377,20 @@ describe("manejadores de la CLI", () => {
     await ejecutor.ejecutarArgs("git", ["worktree", "remove", "--force", rutaWt], { cwd: repoDir }).catch(() => undefined);
   }, 60000);
 
-  it("run rechaza el brief reservado con mensaje claro", async () => {
-    const res = await ejecutarRun({ brief: "brief.md", debug: false }, entornoReal());
-    expect(res.codigo).toBe(2);
-    expect(res.texto).toMatch(/--spec/);
+  it("run rechaza brief combinado con --spec y brief inexistente", async () => {
+    const ambiguo = await ejecutarRun(
+      { brief: "brief.md", spec: "spec.md", debug: false },
+      entornoReal(),
+    );
+    expect(ambiguo.codigo).toBe(2);
+    expect(ambiguo.texto).toMatch(/ambiguos/i);
+
+    const faltante = await ejecutarRun(
+      { brief: "no-existe-brief.md", debug: false },
+      entornoReal(),
+    );
+    expect(faltante.codigo).toBe(2);
+    expect(faltante.texto).toMatch(/no se puede leer el brief/i);
   }, 60000);
 
   it("crearRunner preserva compatibilidad hacia atrás instanciando ClaudeCodeRunner si no hay sección runner", () => {

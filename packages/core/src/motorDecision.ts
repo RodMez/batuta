@@ -144,3 +144,36 @@ export function progresoInicial(
     worktree: null,
   };
 }
+
+/** Progreso inicial para `batuta run brief.md` (sin spec ni plan aún). */
+export function progresoInicialDesdeBrief(
+  runId: string,
+  briefHash: string,
+  inicioIso: string,
+): ProgresoMotor {
+  return {
+    version: 1,
+    runId,
+    inicioIso,
+    briefHash,
+    specHash: "",
+    planHash: "",
+    aprobaciones: {
+      H0: { aprobada: false },
+      H1: { aprobada: false },
+      H2: { aprobada: false },
+      H3: { aprobada: false },
+    },
+    subtareaIndice: 0,
+    totalSubtareas: 0,
+    subtareas: [],
+    tokensAcumulados: 0,
+    usdAcumulado: 0,
+    usdDesconocido: false,
+    advertenciaEmitida: false,
+    preguntasUsadas: 0,
+    usoPorRol: {},
+    gatesFallidosGlobal: [],
+    worktree: null,
+  };
+}
