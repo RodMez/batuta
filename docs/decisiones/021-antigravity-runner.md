@@ -73,3 +73,13 @@ El flag `--sandbox` restringe comandos de terminal, pero no impide lecturas ni e
 2. **Decisión humana pendiente:** confirmar formalmente, leyendo los Términos de Servicio de Antigravity y de la suscripción, que el uso automatizado y desatendido del binario oficial cumple lo permitido. Hasta entonces no se da por resuelto.
 3. **Por probar:** si el comportamiento del sandbox es el mismo con rutas absolutas, y si el error `connecting to sandbox server: EOF` es estable o intermitente.
 4. **Opcional:** verificación de archivos ignorados relevantes del árbol raíz (por ejemplo, snapshot de ruta y fecha de modificación de `.env*`) para reducir el punto ciego de escrituras no rastreadas.
+
+## Enmienda (2026-12-24)
+
+Se conserva intacto el texto histórico anterior y se documentan los cambios vigentes tras las correcciones P0 y el cierre del Hito 8:
+
+1. **Ruta por defecto de worktrees (punto 3):** `resolverDirectorioWorktrees` en `packages/core/src/git.ts` ubica los worktrees por defecto **fuera** del árbol raíz del repositorio (`../<repo>-worktrees/<run_id>`), salvo configuración explícita en `directorioWorktrees`. Esto reduce la exposición por rutas relativas simples respecto al esquema `.batuta/worktrees/<RUN_ID>`, aunque `--sandbox` sigue sin confinar el sistema de archivos.
+2. **Catálogo `agy 1.6.3` solo-Gemini (punto 7):** los modelos observados en octubre de 2026 ya no existen en `agy 1.6.3`. El enrutamiento vigente (`gemini-helium-*` y `gemini-4-hydrogen-*`) y la política de mantener `cuotaManager.ts` estricto 2/2 fail-closed para `3p-*` se documentan en [ADR 025](./025-enrutamiento-solo-gemini-agy.md).
+3. **Stageado explícito en Git 2.51 (punto 6):** en `git 2.51.0.windows.2`, `git add -A -- . ':(exclude).batuta'` devuelve código `1` cuando `.batuta/` también está en `.git/info/exclude`. Desde el commit `8ab778c`, `confirmarSubtarea` lista rutas con `git status --porcelain=v1 -z -uall`, excluye `.batuta/` en memoria y stagea en lotes solo las rutas explícitas fuera de `.batuta/`.
+4. **Decisión sobre Términos de Servicio (pendiente 2):** se acepta el uso de `AntigravityRunner` estrictamente para **uso personal monousuario** invocando únicamente el binario oficial `agy` sin modificar (sin compartir suscripciones entre varios usuarios, sin wrappers que extraigan tokens OAuth y sin usarlo como proxy de modelo crudo). Para uso multiusuario o en servidores/VPS deben emplearse claves de API.
+
