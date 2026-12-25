@@ -1,22 +1,20 @@
-import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import {
-  ClaudeCodeRunner,
   EjecutorComandosReal,
-  crearContextoCaptura,
-  crearInputCaptura,
+  ejecutarCapturaCruda,
   modeloCapturaDesdeEntorno,
-  ofuscarSecretos,
-  VARIABLES_MODELO_CAPTURA,
   verificarPreflightClaudeCode,
 } from "../dist/index.js";
 
 const MODELO_POR_DEFECTO = "claude-haiku-5-5";
 
 async function main() {
+  const sinEsquema = process.argv.includes("--sin-esquema");
   const modelo = modeloCapturaDesdeEntorno(process.env) ?? MODELO_POR_DEFECTO;
   console.log(`Verificando preflight de Claude Code (modelo: ${modelo})...`);
+  if (sinEsquema) {
+    console.log("Modo --sin-esquema: la llamada omite --json-schema.");
+  }
   const ejecutor = new EjecutorComandosReal();
   const preflight = await verificarPreflightClaudeCode(ejecutor);
 
@@ -36,48 +34,25 @@ async function main() {
     );
   }
 
-  const tmpRepo = await mkdtemp(join(tmpdir(), "batuta-claude-capture-"));
-  const runnerLogDir = join(tmpRepo, ".batuta", "runs", "capture");
-  await mkdir(runnerLogDir, { recursive: true });
+  const destinoDir = join(import.meta.dirname, "..", "test", "fixtures", "claude-outputs", "reales");
 
-  try {
-    await ejecutor.ejecutarArgs("git", ["init", "-b", "main"], { cwd: tmpRepo });
-    await ejecutor.ejecutarArgs("git", ["config", "user.name", "Batuta Capture"], { cwd: tmpRepo });
-    await ejecutor.ejecutarArgs("git", ["config", "user.email", "capture@batuta.local"], { cwd: tmpRepo });
-    await writeFile(join(tmpRepo, "README.md"), "# Repo Desechable para Captura\nPrueba de captura real.\n", "utf8");
-    await ejecutor.ejecutarArgs("git", ["add", "--", "README.md"], { cwd: tmpRepo });
-    await ejecutor.ejecutarArgs("git", ["commit", "-m", "commit inicial"], { cwd: tmpRepo });
+  console.log("Invocando Claude Code en repositorio desechable con tope de $0.05 USD...");
+  const res = await ejecutarCapturaCruda(ejecutor, {
+    modelo,
+    sinEsquema,
+    destinoDir,
+  });
 
-    const config = {
-      proyecto: tmpRepo,
-      gates: [{ nombre: "noop", comando: "node -e \"process.exit(0)\"", timeout_seg: 30 }],
-      variables_modelo: [...VARIABLES_MODELO_CAPTURA],
-    };
-    const runner = new ClaudeCodeRunner(ejecutor, config);
-    const input = crearInputCaptura();
-    const contexto = crearContextoCaptura(tmpRepo, modelo);
+  console.log(`Captura guardada (sin datos sensibles) en: ${res.rutaArchivo}`);
+  console.log(
+    `Salida: código ${res.salida.codigoSalida ?? "null"}, ${res.salida.duracionMs} ms, ` +
+      `${res.exito ? "interpretada correctamente" : `fallo (${res.interpretacion.motivoFallo ?? "desconocido"})`}.`,
+  );
 
-    console.log("Invocando Claude Code en repositorio desechable con tope de $0.05 USD...");
-    const res = await runner.ejecutar(input, contexto);
-
-    const destinoDir = join(import.meta.dirname, "..", "test", "fixtures", "claude-outputs", "reales");
-    await mkdir(destinoDir, { recursive: true });
-
-    const nombreArchivo = `captura-${Date.now()}.json`;
-    const rutaDestino = join(destinoDir, nombreArchivo);
-
-    const payloadGuardado = {
-      _captura: "Salida real obtenida mediante npm run capturar-claude",
-      timestamp: new Date().toISOString(),
-      resultado: res,
-    };
-
-    const contenidoLimpio = ofuscarSecretos(JSON.stringify(payloadGuardado, null, 2));
-    await writeFile(rutaDestino, contenidoLimpio, "utf8");
-
-    console.log(`Captura guardada exitosamente (sin datos sensibles) en: ${rutaDestino}`);
-  } finally {
-    await rm(tmpRepo, { recursive: true, force: true });
+  if (!res.exito || res.conservado) {
+    // Ante un fallo se conserva el temporal con el log para depurar el lector.
+    console.log(`Directorio temporal conservado: ${res.dirTmp}`);
+    console.log(`Log conservado: ${res.rutaLog}`);
   }
 }
 

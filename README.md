@@ -120,12 +120,17 @@ El runner por defecto para uso local con suscripción invoca el binario oficial 
 ## Captura de salidas reales de Claude Code (manual, fuera de `verify`)
 
 El script `scripts/capturar-claude.js` invoca una vez al `architect` (solo
-lectura) en un repositorio desechable con tope de $0.05 USD y guarda la salida
-ofuscada en `packages/core/test/fixtures/claude-outputs/reales/`. No forma
+lectura) en un repositorio desechable con tope de $0.05 USD y guarda en
+`packages/core/test/fixtures/claude-outputs/reales/` un JSON con la salida
+CRUDA (stdout y stderr completos, ofuscados), el vector de argumentos exacto,
+el código de salida, la duración y el resultado interpretado. No forma
 parte de `npm run verify` ni gasta tokens en las pruebas (usan fixtures
 sintéticos y un `claude` falso).
 
 El modelo se lee de `BATUTA_MODELO` (por defecto: `claude-haiku-5-5`).
+Con `--sin-esquema` la llamada omite `--json-schema`, para aislar si un
+fallo viene de la salida estructurada. Si la salida no se interpreta, el
+script conserva el directorio temporal con `llamada.log` y muestra su ruta.
 
 Sin proxy (API directa de Anthropic):
 ```bash

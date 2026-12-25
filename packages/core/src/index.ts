@@ -69,6 +69,19 @@ export {
   modeloCapturaDesdeEntorno,
 } from "./captura.js";
 export {
+  PROMPT_CAPTURA,
+  PRESUPUESTO_CAPTURA_USD,
+  TIMEOUT_CAPTURA_MS,
+  construirLlamadaCaptura,
+  ejecutarCapturaCruda,
+} from "./capturaCruda.js";
+export type {
+  LlamadaCaptura,
+  OpcionesCapturaCruda,
+  ResultadoCapturaCruda,
+  SalidaCrudaCaptura,
+} from "./capturaCruda.js";
+export {
   EVENT_TYPES,
   EventSchema,
   EventTypeSchema,
