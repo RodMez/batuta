@@ -16,10 +16,17 @@ batuta/
 ├── docs/
 │   ├── briefs/    # Briefs de especificación por hito
 │   ├── decisiones/# Registro de decisiones de arquitectura (ADRs)
+│   ├── ejemplos/  # Configuraciones de ejemplo (p. ej. batuta.antigravity.yaml)
+│   ├── evidencias/# Evidencias de corridas reales verificadas
 │   └── diseno.md  # Documento general de diseño y arquitectura
+├── examples/
+│   ├── demo/      # Repositorio de demostración
+│   └── real/      # Escenarios de prueba real
 ├── .github/
 │   └── workflows/ # CI automatizado para Linux (Ubuntu) y Windows
-└── AGENTS.md      # Reglas para agentes de codificación en el proyecto
+├── AGENTS.md      # Reglas para agentes de codificación en el proyecto
+├── LICENSE        # Licencia MIT
+└── SECURITY.md    # Política de reporte de vulnerabilidades
 ```
 
 ---
@@ -28,7 +35,7 @@ batuta/
 
 - **Node.js**: `>= 22.0.0`
 - **npm**: `>= 10.0.0`
-- **Git**: Configurado con finales de línea LF (`* text=auto eol=lf`)
+- **Git**: `>= 2.28.0`, configurado con finales de línea LF (`* text=auto eol=lf`)
 
 ---
 
@@ -40,14 +47,15 @@ npm ci
 ```
 
 ### 2. Pipeline unificado de verificación
-Ejecuta secuencialmente linting, tipado estático, suite de pruebas y compilación:
+Ejecuta secuencialmente lint, tipado estático de código y pruebas, suite de pruebas y compilación:
 ```bash
 npm run verify
 ```
 
 ### 3. Comandos individuales
 - **Lint**: `npm run lint` (ESLint con TypeScript estricto, sin `any` explícito)
-- **Tipos**: `npm run typecheck` (`tsc --build --noEmit`)
+- **Tipos (código)**: `npm run typecheck` (`tsc --build`)
+- **Tipos (pruebas)**: `npm run typecheck:test` (`packages/core/tsconfig.test.json` y `packages/cli/tsconfig.test.json`)
 - **Pruebas**: `npm test` (Vitest)
 - **Compilación**: `npm run build` (`tsc --build` a carpetas `dist/`)
 
@@ -55,11 +63,57 @@ npm run verify
 
 ## Ejecución de la CLI
 
-Una vez compilado el proyecto con `npm run build`:
+Una vez compilado el proyecto con `npm run build`, la CLI está en `packages/cli/dist/index.js`:
+
 ```bash
 node packages/cli/dist/index.js --version
+node packages/cli/dist/index.js --help
 ```
-Muestra la versión actual de Batuta (`0.1.0`).
+
+Opciones globales: `--repo <dir>`, `--debug`, `-v, --version`, `-h, --help`.
+
+| Comando | Descripción |
+|---|---|
+| `batuta run [brief]` | Inicia una ejecución desde `brief.md` (agente `architect`) o con `--spec` + `--plan`. Opciones: `--config`, `--base`, `--simulado`, `--skip-model-check`. |
+| `batuta status [run_id]` | Muestra el estado de una ejecución o lista todas (`--json` estable). |
+| `batuta approve <run_id> <puerta>` | Aprueba o rechaza `H0`, `H1`, `H2` o `H3` (`--rechazar`, `--comentario`, `--solo-registrar`, `--simulado`). |
+| `batuta answer <run_id> <texto...>` | Responde a una duda crítica (`NEEDS_INPUT`) y continúa (`--simulado`). |
+| `batuta resume <run_id>` | Reanuda una ejecución tras interrupción o cuota (`--simulado`). |
+| `batuta abort <run_id>` | Aborta una ejecución y limpia el worktree y la rama (`--yes`). |
+| `batuta doctor` | Comprueba el entorno sin consumir tokens (`--config`, `--base`, `--simulado`, `--skip-model-check`). |
+
+### Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | Terminada en `DONE` o abortada correctamente |
+| `1` | Ejecución fallida |
+| `2` | Error de uso o argumentos inválidos |
+| `10` | Pausada esperando aprobación humana (`H0`–`H3`) |
+| `11` | Pausada esperando respuesta (`NEEDS_INPUT`) |
+| `12` | Pausada por cuota (`WAITING_QUOTA`) |
+
+---
+
+## Ejecutor `AntigravityRunner` (`agy 1.6.3`)
+
+El runner por defecto para uso local con suscripción invoca el binario oficial `agy` (ejemplo completo en `docs/ejemplos/batuta.antigravity.yaml`).
+
+- **Catálogo solo-Gemini (ADR 025):** los modelos configurados actualmente usan `gemini-helium-{low,medium,high,xhigh}` y `gemini-4-hydrogen-{low,medium,high,xhigh}`, compartiendo los buckets `gemini-5h` y `gemini-weekly`. La evidencia real del Hito 8 está en `docs/evidencias/hito-08-corrida-real.md`.
+- **Términos de Servicio (ADR 021, enmienda 2026-12-24):** uso permitido estrictamente para **uso personal monousuario** ejecutando solo el binario oficial `agy` sin modificar (sin compartir cuentas, sin extraer tokens OAuth ni usarlo como proxy crudo). Para despliegues multiusuario o en VPS usa claves de API.
+- **Riesgo residual de `--sandbox` (ADR 021):** `--sandbox` no confina el sistema de archivos. Ejecuta Batuta solo en repositorios cuyo entorno no exponga secretos de producción legibles.
+- **Prueba real manual (fuera de `verify`):**
+  ```bash
+  RUN_REAL_AGY=1 npx vitest run packages/core/test/antigravityIntegracionReal.test.ts
+  ```
+  El modelo se puede ajustar con `BATUTA_AGY_MODELO` (por defecto `gemini-4-hydrogen-low`).
+
+---
+
+## Seguridad y Licencia
+
+- **Licencia:** MIT — ver [LICENSE](LICENSE).
+- **Seguridad:** reporta vulnerabilidades mediante *Private Vulnerability Reporting* en GitHub — ver [SECURITY.md](SECURITY.md).
 
 ---
 
