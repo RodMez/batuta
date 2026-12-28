@@ -46,12 +46,16 @@ export type {
 } from "./agentContract.js";
 export {
   BatutaConfigSchema,
+  GATE_FASE_VALUES,
+  GateFaseSchema,
   loadBatutaConfig,
   parseBatutaConfig,
   parseBatutaConfigYaml,
   resolverTipoRunner,
+  seleccionarGatesPorFase,
+  sinGatesDeSubtarea,
 } from "./config.js";
-export type { BatutaConfig, Gate } from "./config.js";
+export type { BatutaConfig, Gate, GateFase } from "./config.js";
 export {
   CheckpointSchema,
   indiceDeCheckpoint,

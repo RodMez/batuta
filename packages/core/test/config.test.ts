@@ -8,6 +8,8 @@ import {
   parseBatutaConfig,
   parseBatutaConfigYaml,
   resolverTipoRunner,
+  seleccionarGatesPorFase,
+  sinGatesDeSubtarea,
 } from "../src/index.js";
 
 /**
@@ -263,5 +265,44 @@ describe("configuración (CA-1, CA-2, CA-3)", () => {
     expect(resolverTipoRunner(configClaude)).toBe("claude-code");
     expect(resolverTipoRunner(configAgy)).toBe("antigravity");
     expect(resolverTipoRunner(configEjecutorAgy)).toBe("antigravity");
+  });
+
+  it("ADR 028: gate.fase es opcional (omitida equivale a subtarea) y seleccionarGatesPorFase filtra", () => {
+    const config = parseBatutaConfig({
+      ...baseValida(),
+      gates: [
+        { nombre: "lint", comando: "npm run lint", timeout_seg: 60, fase: "subtarea" },
+        { nombre: "tipos", comando: "npm run typecheck", timeout_seg: 60 },
+        { nombre: "build", comando: "npm run build", timeout_seg: 120, fase: "final" },
+        { nombre: "smoke", comando: "npm run smoke", timeout_seg: 60, fase: "ambas" },
+      ],
+    });
+    expect(seleccionarGatesPorFase(config.gates, "subtarea").map((g) => g.nombre)).toEqual([
+      "lint",
+      "tipos",
+      "smoke",
+    ]);
+    expect(seleccionarGatesPorFase(config.gates, "final").map((g) => g.nombre)).toEqual([
+      "build",
+      "smoke",
+    ]);
+    expect(sinGatesDeSubtarea(config.gates)).toBe(false);
+
+    const soloFinal = parseBatutaConfig({
+      ...baseValida(),
+      gates: [{ nombre: "build", comando: "npm run build", timeout_seg: 120, fase: "final" }],
+    });
+    expect(sinGatesDeSubtarea(soloFinal.gates)).toBe(true);
+    expect(seleccionarGatesPorFase(soloFinal.gates, "subtarea")).toEqual([]);
+    expect(seleccionarGatesPorFase(soloFinal.gates, "final").map((g) => g.nombre)).toEqual([
+      "build",
+    ]);
+
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        gates: [{ nombre: "x", comando: "echo ok", timeout_seg: 10, fase: "invalida" }],
+      }),
+    ).toThrow(/fase/);
   });
 });
