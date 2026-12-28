@@ -41,6 +41,7 @@ import { hashContenido } from "./motorTipos.js";
 import type {
   DependenciasMotor,
   OpcionesIniciar,
+  ProgresoMotor,
   ResultadoMotor,
 } from "./motorTipos.js";
 import type { Puerta } from "./state.js";
