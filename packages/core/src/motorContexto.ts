@@ -1,4 +1,4 @@
-import { dirname, join, resolve, isAbsolute } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { EjecutorComandos } from "./commandRunner.js";
 import type { SistemaArchivos } from "./sistema.js";
 import type { Subtask } from "./plan.js";
@@ -21,6 +21,52 @@ export interface ResultadoContextoArchivos {
   reglasRepoRutaRel?: string;
 }
 
+async function asegurarDirectorioContextoSeguro(
+  fs: SistemaArchivos,
+  worktreeRuta: string,
+): Promise<string> {
+  const dirBatuta = join(worktreeRuta, ".batuta");
+  const dirContexto = join(dirBatuta, "contexto");
+  if (await fs.esEnlaceSimbolico(dirBatuta)) {
+    throw new Error(
+      `Seguridad: "${dirBatuta}" es un enlace simbólico o junction; escritura de contexto rechazada.`,
+    );
+  }
+  if (await fs.esEnlaceSimbolico(dirContexto)) {
+    throw new Error(
+      `Seguridad: "${dirContexto}" es un enlace simbólico o junction; escritura de contexto rechazada.`,
+    );
+  }
+  await fs.crearDir(dirContexto);
+  const realWorktree = await fs.rutaReal(worktreeRuta);
+  const realContexto = await fs.rutaReal(dirContexto);
+  const relNorm = relative(realWorktree, realContexto).replace(/\\/g, "/");
+  if (
+    relNorm === "" ||
+    relNorm === ".." ||
+    relNorm.startsWith("../") ||
+    isAbsolute(relNorm)
+  ) {
+    throw new Error(
+      `Seguridad: "${dirContexto}" resuelve fuera del worktree ("${realContexto}" vs "${realWorktree}").`,
+    );
+  }
+  return dirContexto;
+}
+
+async function escribirArchivoSeguro(
+  fs: SistemaArchivos,
+  ruta: string,
+  datos: string,
+): Promise<void> {
+  if (await fs.esEnlaceSimbolico(ruta)) {
+    throw new Error(
+      `Seguridad: "${ruta}" es un enlace simbólico; escritura rechazada.`,
+    );
+  }
+  await fs.escribirArchivo(ruta, datos);
+}
+
 /**
  * Deposita los archivos de contexto en `.batuta/contexto/` dentro del worktree
  * y añade la entrada al archivo `info/exclude` común de Git (best-effort;
@@ -32,18 +78,17 @@ export async function escribirContextoEnWorktree(
   datos: ContextoArchivosWorktree,
   ejecutor?: EjecutorComandos,
 ): Promise<ResultadoContextoArchivos> {
-  const dirContexto = join(worktreeRuta, ".batuta", "contexto");
-  await fs.crearDir(dirContexto);
+  const dirContexto = await asegurarDirectorioContextoSeguro(fs, worktreeRuta);
 
   const specRuta = join(dirContexto, "spec.md");
-  await fs.escribirArchivo(specRuta, datos.spec);
+  await escribirArchivoSeguro(fs, specRuta, datos.spec);
 
   const planRuta = join(dirContexto, "plan.json");
   const planContenido =
     typeof datos.plan === "string"
       ? datos.plan
       : JSON.stringify(datos.plan, null, 2);
-  await fs.escribirArchivo(planRuta, `${planContenido}\n`);
+  await escribirArchivoSeguro(fs, planRuta, `${planContenido}\n`);
 
   let feedbackRutaRel: string | undefined;
   const bloquesFeedback: string[] = [];
@@ -62,14 +107,14 @@ export async function escribirContextoEnWorktree(
   }
   if (bloquesFeedback.length > 0) {
     const feedbackRuta = join(dirContexto, "feedback.md");
-    await fs.escribirArchivo(feedbackRuta, `${bloquesFeedback.join("\n\n")}\n`);
+    await escribirArchivoSeguro(fs, feedbackRuta, `${bloquesFeedback.join("\n\n")}\n`);
     feedbackRutaRel = ".batuta/contexto/feedback.md";
   }
 
   let reglasRepoRutaRel: string | undefined;
   if (datos.reglasRepo && datos.reglasRepo.trim().length > 0) {
     const reglasRuta = join(dirContexto, "AGENTS.md");
-    await fs.escribirArchivo(reglasRuta, `${datos.reglasRepo}\n`);
+    await escribirArchivoSeguro(fs, reglasRuta, `${datos.reglasRepo}\n`);
     reglasRepoRutaRel = ".batuta/contexto/AGENTS.md";
   }
 
@@ -111,10 +156,9 @@ export async function escribirContextoArchitectEnWorktree(
   datos: ContextoArchitectWorktree,
   ejecutor?: EjecutorComandos,
 ): Promise<ResultadoContextoArchitect> {
-  const dirContexto = join(worktreeRuta, ".batuta", "contexto");
-  await fs.crearDir(dirContexto);
+  const dirContexto = await asegurarDirectorioContextoSeguro(fs, worktreeRuta);
 
-  await fs.escribirArchivo(join(dirContexto, "brief.md"), datos.brief);
+  await escribirArchivoSeguro(fs, join(dirContexto, "brief.md"), datos.brief);
 
   const borrarSiExiste = async (nombre: string): Promise<void> => {
     try {
@@ -126,7 +170,7 @@ export async function escribirContextoArchitectEnWorktree(
 
   let specRutaRel: string | undefined;
   if (datos.spec && datos.spec.trim().length > 0) {
-    await fs.escribirArchivo(join(dirContexto, "spec.md"), datos.spec);
+    await escribirArchivoSeguro(fs, join(dirContexto, "spec.md"), datos.spec);
     specRutaRel = ".batuta/contexto/spec.md";
   } else {
     await borrarSiExiste("spec.md");
@@ -134,7 +178,7 @@ export async function escribirContextoArchitectEnWorktree(
 
   let reglasRepoRutaRel: string | undefined;
   if (datos.reglasRepo && datos.reglasRepo.trim().length > 0) {
-    await fs.escribirArchivo(join(dirContexto, "AGENTS.md"), `${datos.reglasRepo}\n`);
+    await escribirArchivoSeguro(fs, join(dirContexto, "AGENTS.md"), `${datos.reglasRepo}\n`);
     reglasRepoRutaRel = ".batuta/contexto/AGENTS.md";
   } else {
     await borrarSiExiste("AGENTS.md");
@@ -151,7 +195,8 @@ export async function escribirContextoArchitectEnWorktree(
   }
   let feedbackRutaRel: string | undefined;
   if (bloquesFeedback.length > 0) {
-    await fs.escribirArchivo(
+    await escribirArchivoSeguro(
+      fs,
       join(dirContexto, "feedback.md"),
       `${bloquesFeedback.join("\n\n")}\n`,
     );

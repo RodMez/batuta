@@ -22,6 +22,8 @@ function normalizar(ruta: string): string {
 export class SistemaArchivosMemoria implements SistemaArchivos {
   private readonly archivos = new Map<string, string>();
   private readonly dirs = new Set<string>();
+  private readonly enlaces = new Set<string>();
+  private readonly rutasReales = new Map<string, string>();
   readonly operaciones: string[] = [];
 
   async crearDir(ruta: string): Promise<void> {
@@ -87,6 +89,25 @@ export class SistemaArchivosMemoria implements SistemaArchivos {
       throw errorSistema("ENOENT", ruta);
     }
     this.operaciones.push(`rm ${normalizar(ruta)}`);
+  }
+
+  async esEnlaceSimbolico(ruta: string): Promise<boolean> {
+    return this.enlaces.has(normalizar(ruta));
+  }
+
+  async rutaReal(ruta: string): Promise<string> {
+    const clave = normalizar(ruta);
+    return this.rutasReales.get(clave) ?? ruta;
+  }
+
+  /** Solo para pruebas: marca una ruta como symlink/junction. */
+  marcarEnlaceSimbolico(ruta: string): void {
+    this.enlaces.add(normalizar(ruta));
+  }
+
+  /** Solo para pruebas: fija la ruta real devuelta por `rutaReal`. */
+  fijarRutaReal(ruta: string, destinoReal: string): void {
+    this.rutasReales.set(normalizar(ruta), destinoReal);
   }
 
   /** Solo para pruebas: contenido crudo de un archivo o undefined. */
