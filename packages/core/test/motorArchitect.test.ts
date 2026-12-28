@@ -394,7 +394,7 @@ describe("motorArchitect (Hito 8 / ADR 026)", () => {
   it("emite advertencia no bloqueante plan_sobreparticionado antes de H2 y pide consolidar", async () => {
     let promptPlan = "";
     const runner: AgentRunner = {
-      async ejecutar(input, ctx) {
+      async ejecutar(_input, ctx) {
         if (ctx.tipoEsquemaSalida === "architect_spec") {
           return baseResultado({ structuredOutput: SPEC_VALIDA });
         }

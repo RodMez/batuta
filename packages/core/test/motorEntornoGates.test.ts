@@ -16,7 +16,7 @@ import {
   type AgentRunResult,
   type AgentRunner,
   type EjecutorComandos,
-  type OpcionesEjecucion,
+  type OpcionesEjecucionArgs,
   type ResultadoComando,
 } from "../src/index.js";
 import { crearRelojFijo } from "./helpers.js";
@@ -50,7 +50,10 @@ class EjecutorCapturaEntorno implements EjecutorComandos {
   readonly entornosCapturados: Array<Record<string, string> | undefined> = [];
   private readonly real = new EjecutorComandosReal();
 
-  async ejecutar(comando: string, opciones?: OpcionesEjecucion): Promise<ResultadoComando> {
+  async ejecutar(
+    comando: string,
+    opciones?: Parameters<EjecutorComandos["ejecutar"]>[1],
+  ): Promise<ResultadoComando> {
     if (comando.startsWith("gate-check")) {
       this.entornosCapturados.push(opciones?.entornoExtra);
       return {
@@ -64,6 +67,14 @@ class EjecutorCapturaEntorno implements EjecutorComandos {
       };
     }
     return this.real.ejecutar(comando, opciones);
+  }
+
+  async ejecutarArgs(
+    ejecutable: string,
+    args: readonly string[],
+    opciones?: OpcionesEjecucionArgs,
+  ): Promise<ResultadoComando> {
+    return this.real.ejecutarArgs(ejecutable, args, opciones);
   }
 }
 
