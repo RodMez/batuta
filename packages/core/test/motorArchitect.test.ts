@@ -390,4 +390,63 @@ describe("motorArchitect (Hito 8 / ADR 026)", () => {
     expect(revertido).toBe(true);
     expect(fs.verArchivo(rutaSpec(dirBatuta, res.runId))).toBeUndefined();
   });
+
+  it("emite advertencia no bloqueante plan_sobreparticionado antes de H2 y pide consolidar", async () => {
+    let promptPlan = "";
+    const runner: AgentRunner = {
+      async ejecutar(input, ctx) {
+        if (ctx.tipoEsquemaSalida === "architect_spec") {
+          return baseResultado({ structuredOutput: SPEC_VALIDA });
+        }
+        promptPlan = ctx.prompt;
+        return baseResultado({
+          structuredOutput: {
+            status: "SUCCESS",
+            summary: "plan sobrepartido",
+            plan: {
+              version_esquema: 1,
+              subtareas: [
+                {
+                  id: "T1",
+                  titulo: "Base",
+                  archivos: ["tests/api-audit.test.ts"],
+                  criterios: ["c1"],
+                  complejidad: "baja",
+                },
+                {
+                  id: "T2",
+                  titulo: "Casos",
+                  archivos: ["tests/api-audit.test.ts"],
+                  criterios: ["c2"],
+                  complejidad: "baja",
+                },
+              ],
+            },
+            blocking_question: "",
+          },
+        });
+      },
+    };
+    const { motor, fs, dirBatuta } = montar(runner, async () => []);
+    const res = await motor.iniciar({
+      config: configCompleta(true),
+      briefContenido: "# Brief\n",
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+    expect(res).toMatchObject({ resultado: "pausa-aprobacion", puerta: "H0" });
+    await motor.aprobar(res.runId, dirBatuta, "H0");
+    const r2 = await motor.aprobar(res.runId, dirBatuta, "H1");
+    expect(r2).toMatchObject({ resultado: "pausa-aprobacion", puerta: "H2" });
+    expect(promptPlan).toMatch(/300/);
+    const eventos = (fs.verArchivo(`${dirBatuta}/runs/${res.runId}/events.jsonl`) ?? "")
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l) as { tipo: string; payload: Record<string, unknown> });
+    const aviso = eventos.find(
+      (e) => e.tipo === "advertencia" && e.payload["aviso"] === "plan_sobreparticionado",
+    );
+    expect(aviso).toBeDefined();
+  });
 });

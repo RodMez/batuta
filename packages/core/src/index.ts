@@ -104,12 +104,13 @@ export {
 export type { BatutaEvent, EventType } from "./events.js";
 export {
   PlanSchema,
+  detectarPlanSobreparticionado,
   parsePlan,
   SubtaskSchema,
   TaskComplexitySchema,
   TASK_COMPLEXITIES,
 } from "./plan.js";
-export type { Plan, Subtask, TaskComplexity } from "./plan.js";
+export type { DiagnosticoSobreparticion, Plan, Subtask, TaskComplexity } from "./plan.js";
 export {
   AgenteCompletadoPayloadSchema,
   AprobacionPayloadSchema,

@@ -41,7 +41,7 @@ import {
   type ProgresoMotor,
   type ResultadoMotor,
 } from "./motorTipos.js";
-import { parsePlan } from "./plan.js";
+import { detectarPlanSobreparticionado, parsePlan } from "./plan.js";
 import { dirRun } from "./runStore.js";
 import { seleccionarModelo } from "./seleccionModelo.js";
 
@@ -627,6 +627,20 @@ export async function ejecutarArchitectPlan(
       agente: "architect",
       payload: { hash_plan: progreso.planHash },
     });
+    const diag = detectarPlanSobreparticionado(planValidado);
+    if (diag.sobreparticionado) {
+      const detalle = diag.archivosCompartidos
+        .map((x) => `${x.archivo} (${x.subtareas.join(", ")})`)
+        .join("; ");
+      await deps.store.agregar(runId, {
+        tipo: "advertencia",
+        payload: {
+          aviso: "plan_sobreparticionado",
+          archivos_compartidos: diag.archivosCompartidos,
+          mensaje: `Múltiples subtareas comparten archivos (${detalle}); revisa si conviene consolidarlas antes de aprobar H2.`,
+        },
+      });
+    }
     return null;
   }
   return fallarEjecucion(
