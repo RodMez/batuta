@@ -136,6 +136,19 @@ export function presentarResultado(
       };
     }
     case "abortada": {
+      const limpieza = resultado.limpieza;
+      const incompleta =
+        limpieza !== undefined &&
+        (!limpieza.worktreeEliminado ||
+          !limpieza.ramaEliminada ||
+          limpieza.errores.length > 0);
+      if (incompleta && limpieza) {
+        const lineas = [
+          `Abortada (limpieza parcial): ${resultado.runId} (worktree=${limpieza.worktreeEliminado ? "eliminado" : "pendiente"}, rama=${limpieza.ramaEliminada ? "eliminada" : "pendiente"}).`,
+          ...limpieza.errores.map((e) => `  - ${e}`),
+        ];
+        return { texto: lineas.join("\n"), codigo: CODIGO_TERMINADA };
+      }
       return {
         texto: `Abortada y limpia: ${resultado.runId} (worktree y rama eliminados).`,
         codigo: CODIGO_TERMINADA,

@@ -423,13 +423,13 @@ export class MotorFlujo {
         payload: { motivo: "abortada por la persona" },
       });
     }
-    await limpiarWorktree(this.deps, dirBatuta, runId);
+    const limpieza = await limpiarWorktree(this.deps, dirBatuta, runId);
     await this.deps.notificador.notificar({
       tipo: "fallo",
       runId,
       mensaje: `Ejecución ${runId} abortada`,
     });
-    return { resultado: "abortada", runId };
+    return { resultado: "abortada", runId, limpieza };
   }
 
   /** Registra la respuesta a NEEDS_INPUT y reanuda incluyéndola en el prompt. */

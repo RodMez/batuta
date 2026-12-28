@@ -704,4 +704,41 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
     const ev = lectura.eventos.find((e) => e.tipo === "ejecucion_fallida");
     expect(ev?.payload.motivo).toBe("worktree");
   });
+
+  it("WP-16b (C-21): abortar reporta limpieza parcial cuando eliminarWorktree falla", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const reloj = crearRelojFijo();
+    const dirBatuta = "/batuta";
+    const store = new RunStore(dirBatuta, fs, reloj);
+    const git = crearGitMock({ listarCambios: async () => [] });
+    git.eliminarWorktree = async () => {
+      throw new Error("archivo bloqueado en Windows");
+    };
+    const motor = new MotorFlujo({
+      runner: crearRunnerExito(),
+      git,
+      ejecutor: crearEjecutorOk(),
+      store,
+      reloj,
+      notificador: new NotificadorNulo(),
+      fs,
+    });
+    const config = configSinAprobaciones();
+    config.aprobaciones.H0_inicio = true;
+    const inicio = await motor.iniciar({
+      config,
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+    const aborto = await motor.abortar(inicio.runId, dirBatuta);
+    expect(aborto.resultado).toBe("abortada");
+    if (aborto.resultado === "abortada") {
+      expect(aborto.limpieza?.worktreeEliminado).toBe(false);
+      expect(aborto.limpieza?.ramaEliminada).toBe(false);
+      expect(aborto.limpieza?.errores[0]).toMatch(/archivo bloqueado/i);
+    }
+  });
 });

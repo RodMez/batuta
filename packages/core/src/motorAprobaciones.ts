@@ -1,5 +1,9 @@
+import { dirname } from "node:path";
 import type { BatutaConfig } from "./config.js";
+import type { ResultadoLimpiezaWorktree } from "./git.js";
 import { parsePlan } from "./plan.js";
+import { sanitizarSalidaPersistida } from "./salidaSegura.js";
+import { esNoEncontrado } from "./sistema.js";
 import {
   guardarProgreso,
   leerConfigRun,
@@ -20,14 +24,42 @@ export async function limpiarWorktree(
   deps: DependenciasMotor,
   dirBatuta: string,
   runId: string,
-): Promise<void> {
+): Promise<ResultadoLimpiezaWorktree> {
+  let progreso: ProgresoMotor;
   try {
-    const progreso = await leerProgreso(deps.fs, dirBatuta, runId);
-    if (progreso.worktree) {
-      await deps.git.eliminarWorktree(progreso.worktree.ruta);
+    progreso = await leerProgreso(deps.fs, dirBatuta, runId);
+  } catch (error) {
+    if (esNoEncontrado(error)) {
+      return { worktreeEliminado: true, ramaEliminada: true, errores: [] };
     }
-  } catch {
-    // Si el progreso no existe, no hay worktree que limpiar.
+    const detalle = sanitizarSalidaPersistida(
+      error instanceof Error ? error.message : String(error),
+      { maxBytes: 500 },
+    );
+    return {
+      worktreeEliminado: false,
+      ramaEliminada: false,
+      errores: [`No se pudo leer motor.json para limpiar el worktree: ${detalle}`],
+    };
+  }
+  if (!progreso.worktree) {
+    return { worktreeEliminado: true, ramaEliminada: true, errores: [] };
+  }
+  try {
+    return await deps.git.eliminarWorktree(progreso.worktree.ruta, {
+      rama: progreso.worktree.rama,
+      dirPrincipal: dirname(dirBatuta),
+    });
+  } catch (error) {
+    const detalle = sanitizarSalidaPersistida(
+      error instanceof Error ? error.message : String(error),
+      { maxBytes: 500 },
+    );
+    return {
+      worktreeEliminado: false,
+      ramaEliminada: false,
+      errores: [`Error al eliminar worktree/rama: ${detalle}`],
+    };
   }
 }
 
@@ -246,11 +278,11 @@ export async function rechazarPuerta(
     tipo: "ejecucion_abortada",
     payload: { puerta, motivo },
   });
-  await limpiarWorktree(deps, dirBatuta, runId);
+  const limpieza = await limpiarWorktree(deps, dirBatuta, runId);
   await deps.notificador.notificar({
     tipo: "fallo",
     runId,
     mensaje: `Ejecución ${runId} abortada en ${puerta}: ${motivo}`,
   });
-  return { resultado: "abortada", runId };
+  return { resultado: "abortada", runId, limpieza };
 }

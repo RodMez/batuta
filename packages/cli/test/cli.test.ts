@@ -60,4 +60,22 @@ describe("@batuta/cli", () => {
     expect(clasificarCodigoError(new Error("fallo inesperado del motor"))).toBe(CODIGO_INTERNO);
     expect(clasificarCodigoError(new Error("fallo inesperado del motor"))).toBe(4);
   });
+
+  it("WP-16b (C-21): presentarResultado reporta limpieza parcial al abortar", () => {
+    const res = presentarResultado(
+      {
+        resultado: "abortada",
+        runId: "RUN-1",
+        limpieza: {
+          worktreeEliminado: false,
+          ramaEliminada: true,
+          errores: ["permiso denegado"],
+        },
+      },
+      ".batuta",
+    );
+    expect(res.codigo).toBe(0);
+    expect(res.texto).toMatch(/limpieza parcial/i);
+    expect(res.texto).toContain("permiso denegado");
+  });
 });
