@@ -364,6 +364,12 @@ describe("ClaudeCodeRunner reintentos y límites (CA-5, CA-6, CA-7, CA-8, CA-9)"
     expect(res.reintentos).toBe(1);
     expect(res.exito).toBe(true);
     expect(res.output?.status).toBe("SUCCESS");
+    // WP-13 (C-15): suma uso de ambos intentos (900+1500, 150+420, 2+3).
+    expect(res.uso).toEqual({
+      tokensEntrada: 2400,
+      tokensSalida: 570,
+      turnos: 5,
+    });
 
     // Limpieza de log generado
     if (existsSync(res.rutaLog)) {
@@ -402,6 +408,11 @@ describe("ClaudeCodeRunner reintentos y límites (CA-5, CA-6, CA-7, CA-8, CA-9)"
     expect(res.exito).toBe(false);
     expect(res.motivoFallo).toBe("salida_invalida");
     expect(res.output).toBeNull();
+    expect(res.uso).toEqual({
+      tokensEntrada: 1800,
+      tokensSalida: 300,
+      turnos: 4,
+    });
 
     if (existsSync(res.rutaLog)) {
       await rm(res.rutaLog, { force: true });
@@ -825,5 +836,87 @@ describe("cargarPlantillaPrompt", () => {
     if (existsSync(res.rutaLog)) {
       await rm(res.rutaLog, { force: true });
     }
+  });
+
+  it("WP-13 (C-15): suma tokens entre intento 1 y reintento ante timeout o turnos_agotados", async () => {
+    const salidaInvalida = await readFile(
+      join(FIXTURES_DIR, "salida_invalida.json"),
+      "utf8",
+    );
+
+    let intento = 0;
+    const ejecutorTimeout: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("no usado");
+      },
+      ejecutarArgs: async (_bin, _args, opciones) => {
+        intento++;
+        if (intento === 1) {
+          return {
+            codigoSalida: 0,
+            salidaEstandar: salidaInvalida,
+            salidaError: "",
+            duracionMs: 10,
+            timeoutVencido: false,
+          };
+        }
+        opciones?.onStdoutLine?.(
+          JSON.stringify({ type: "assistant", usage: { input_tokens: 120, output_tokens: 40 } }),
+          () => undefined,
+        );
+        return {
+          codigoSalida: null,
+          salidaEstandar: "",
+          salidaError: "timeout",
+          duracionMs: 500,
+          timeoutVencido: true,
+        };
+      },
+    };
+    const resTimeout = await new ClaudeCodeRunner(ejecutorTimeout).ejecutar(
+      crearInputPrueba(),
+      crearContextoPrueba(),
+    );
+    expect(resTimeout.motivoFallo).toBe("timeout");
+    expect(resTimeout.uso).toEqual({ tokensEntrada: 1020, tokensSalida: 190, turnos: 3 });
+    if (existsSync(resTimeout.rutaLog)) await rm(resTimeout.rutaLog, { force: true });
+
+    let intentoTurnos = 0;
+    const ejecutorTurnos: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("no usado");
+      },
+      ejecutarArgs: async (_bin, _args, opciones) => {
+        intentoTurnos++;
+        if (intentoTurnos === 1) {
+          return {
+            codigoSalida: 0,
+            salidaEstandar: salidaInvalida,
+            salidaError: "",
+            duracionMs: 10,
+            timeoutVencido: false,
+          };
+        }
+        opciones?.onStdoutLine?.(
+          JSON.stringify({ type: "assistant", usage: { input_tokens: 200, output_tokens: 50 } }),
+          () => undefined,
+        );
+        return {
+          codigoSalida: 1,
+          salidaEstandar: "",
+          salidaError: "",
+          duracionMs: 100,
+          timeoutVencido: false,
+          canceladoPor: "turnos_agotados",
+        };
+      },
+    };
+    const resTurnos = await new ClaudeCodeRunner(ejecutorTurnos).ejecutar(
+      crearInputPrueba(),
+      crearContextoPrueba(),
+    );
+    expect(resTurnos.motivoFallo).toBe("turnos_agotados");
+    expect(resTurnos.uso).toEqual({ tokensEntrada: 1100, tokensSalida: 200, turnos: 3 });
+    if (existsSync(resTurnos.rutaLog)) await rm(resTurnos.rutaLog, { force: true });
   });
 });

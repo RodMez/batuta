@@ -505,6 +505,15 @@ export class FakeRunner implements AgentRunner {
   }
 }
 
+/** Suma métricas de uso (tokens y turnos) entre intentos de un agente (C-15). */
+export function sumarUso(a: UsoAgente, b: UsoAgente): UsoAgente {
+  return {
+    tokensEntrada: a.tokensEntrada + b.tokensEntrada,
+    tokensSalida: a.tokensSalida + b.tokensSalida,
+    turnos: (a.turnos ?? 0) + (b.turnos ?? 0),
+  };
+}
+
 /**
  * Runner real para la CLI de Claude Code.
  */
@@ -570,6 +579,8 @@ export class ClaudeCodeRunner implements AgentRunner {
 
     const ejecutarIntento = async (promptParaIntento: string) => {
       turnosStreaming = 0;
+      tokensEntradaStreaming = 0;
+      tokensSalidaStreaming = 0;
       const { ejecutable, args } = construirInvocacionClaudeCode({
         modelo: contexto.modelo,
         prompt: promptParaIntento,
@@ -672,7 +683,13 @@ export class ClaudeCodeRunner implements AgentRunner {
     );
 
     // 2. Si falló por salida inválida, reintentar una sola vez con el mensaje de error Zod
+    let usoPrimerIntento: UsoAgente | null = null;
     if (interpretacion.motivoFallo === "salida_invalida" && interpretacion.errorValidacion) {
+      usoPrimerIntento = {
+        tokensEntrada: interpretacion.uso.tokensEntrada,
+        tokensSalida: interpretacion.uso.tokensSalida,
+        turnos: Math.max(interpretacion.uso.turnos ?? 0, turnosStreaming),
+      };
       reintentos = 1;
       const promptReintento = `${contexto.prompt}\n\n[REINTENTO POR SALIDA INVÁLIDA]\nLa salida devuelta no cumplió con el esquema requerido:\n${interpretacion.errorValidacion}\nPor favor, responde estrictamente con el JSON de AgentOutput válido.`;
 
@@ -683,23 +700,17 @@ export class ClaudeCodeRunner implements AgentRunner {
           rutaLog,
           `[TURNOS AGOTADOS EN REINTENTO] Límite de turnos (${maxSteps}) superado. Proceso terminado.\nStdout: ${resultadoCmd.salidaEstandar}`,
         );
+        const usoTotal = sumarUso(usoPrimerIntento, {
+          tokensEntrada: tokensEntradaStreaming,
+          tokensSalida: tokensSalidaStreaming,
+          turnos: turnosStreaming,
+        });
         return {
           exito: false,
           output: null,
           motivoFallo: "turnos_agotados",
-          uso: {
-            tokensEntrada: tokensEntradaStreaming,
-            tokensSalida: tokensSalidaStreaming,
-            turnos: turnosStreaming,
-          },
-          costoEstimado: this.calcularCosto(
-            {
-              tokensEntrada: tokensEntradaStreaming,
-              tokensSalida: tokensSalidaStreaming,
-              turnos: turnosStreaming,
-            },
-            contexto,
-          ),
+          uso: usoTotal,
+          costoEstimado: this.calcularCosto(usoTotal, contexto),
           modeloEfectivo: contexto.modelo,
           duracionMs: Date.now() - inicio,
           rutaLog,
@@ -712,12 +723,17 @@ export class ClaudeCodeRunner implements AgentRunner {
           rutaLog,
           `[TIMEOUT EN REINTENTO] Vencido tras ${Date.now() - inicio} ms.\nStderr: ${resultadoCmd.salidaError}`,
         );
+        const usoTotal = sumarUso(usoPrimerIntento, {
+          tokensEntrada: tokensEntradaStreaming,
+          tokensSalida: tokensSalidaStreaming,
+          turnos: turnosStreaming,
+        });
         return {
           exito: false,
           output: null,
           motivoFallo: "timeout",
-          uso: interpretacion.uso,
-          costoEstimado: this.calcularCosto(interpretacion.uso, contexto),
+          uso: usoTotal,
+          costoEstimado: this.calcularCosto(usoTotal, contexto),
           modeloEfectivo: contexto.modelo,
           duracionMs: Date.now() - inicio,
           rutaLog,
@@ -731,11 +747,13 @@ export class ClaudeCodeRunner implements AgentRunner {
       );
     }
 
-    // 3. Batuta aplica el límite de turnos aunque la herramienta lo ignore
-    const turnosTotales = Math.max(interpretacion.uso.turnos ?? 0, turnosStreaming);
-    interpretacion.uso.turnos = turnosTotales;
+    // 3. Batuta aplica el límite de turnos por intento y reporta la suma total (C-15).
+    const turnosIntento = Math.max(interpretacion.uso.turnos ?? 0, turnosStreaming);
+    interpretacion.uso = usoPrimerIntento
+      ? sumarUso(usoPrimerIntento, { ...interpretacion.uso, turnos: turnosIntento })
+      : { ...interpretacion.uso, turnos: turnosIntento };
 
-    if (turnosTotales > maxSteps) {
+    if (turnosIntento > maxSteps) {
       interpretacion.exito = false;
       interpretacion.agentOutput = null;
       interpretacion.motivoFallo = "turnos_agotados";
