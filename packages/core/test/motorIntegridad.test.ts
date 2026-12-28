@@ -550,4 +550,116 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
     );
     expect(postGate?.payload.resultado).toBe("falla");
   });
+
+  it("WP-12c (C-13, C-16): registra tokens/turnos y costo real en contexto_resumido, entrada_requerida y agente_completado", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const reloj = crearRelojFijo();
+    const dirBatuta = "/batuta";
+    const store = new RunStore(dirBatuta, fs, reloj);
+    const config = configSinAprobaciones();
+    config.limites.continuaciones_por_subtarea = 1;
+    config.limites.intentos_por_subtarea = 2;
+
+    let llamada = 0;
+    const runner: AgentRunner = {
+      async ejecutar() {
+        llamada++;
+        const uso = { tokensEntrada: 1_000, tokensSalida: 500, turnos: 2 };
+        const base = {
+          motivoFallo: null,
+          uso,
+          costoEstimado: { montoUsd: 0.002, desconocido: false },
+          modeloEfectivo: "m-rapido",
+          duracionMs: 5,
+          rutaLog: "",
+          reintentos: 0,
+        };
+        if (llamada === 1) {
+          return {
+            ...base,
+            exito: true,
+            output: {
+              status: "NEEDS_CONTINUATION",
+              summary: "parte 1",
+              files_modified: [],
+              reported_checks: [],
+              continuation_notes: "seguir",
+              blocking_question: "",
+            },
+          };
+        }
+        if (llamada === 2) {
+          return {
+            ...base,
+            exito: true,
+            output: {
+              status: "NEEDS_CONTINUATION",
+              summary: "parte 2",
+              files_modified: [],
+              reported_checks: [],
+              continuation_notes: "agotada",
+              blocking_question: "",
+            },
+          };
+        }
+        return {
+          ...base,
+          exito: true,
+          output: {
+            status: "FAILED",
+            summary: "no pude",
+            files_modified: [],
+            reported_checks: [],
+            continuation_notes: "",
+            blocking_question: "",
+          },
+        };
+      },
+    };
+    const motor = new MotorFlujo({
+      runner,
+      git: crearGitMock({ listarCambios: async () => [] }),
+      ejecutor: crearEjecutorOk(),
+      store,
+      reloj,
+      notificador: new NotificadorNulo(),
+      fs,
+    });
+    const res = await motor.iniciar({
+      config,
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+    expect(res.resultado).toBe("fallida");
+    const lectura = await store.leer(res.runId);
+    const resumen = lectura.eventos.find((e) => e.tipo === "contexto_resumido");
+    expect(resumen?.payload).toMatchObject({
+      costo_usd: 0.002,
+      modelo: "m-rapido",
+      tokens_entrada: 1_000,
+      tokens_salida: 500,
+      turnos: 2,
+    });
+    const completados = lectura.eventos.filter((e) => e.tipo === "agente_completado");
+    expect(completados).toHaveLength(2);
+    expect(completados[0]?.payload).toMatchObject({
+      costo_usd: 0.002,
+      modelo: "m-rapido",
+      tokens_entrada: 1_000,
+      tokens_salida: 500,
+      turnos: 2,
+    });
+    expect(completados[1]?.payload).toMatchObject({
+      costo_usd: 0.002,
+      modelo: "m-medio",
+      tokens_entrada: 1_000,
+      tokens_salida: 500,
+      turnos: 2,
+    });
+    const estado = await store.estado(res.runId);
+    expect(estado.presupuesto_acumulado_usd).toBe(0.006);
+  });
 });

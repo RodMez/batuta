@@ -343,6 +343,13 @@ export async function ejecutarSubtarea(
       return fallarEjecucion(deps, dirBatuta, runId, progreso, limiteTrasUso.motivo, limiteTrasUso.limite);
     }
 
+    const costoUsdEfectivo = costo.desconocido ? 0 : (costo.montoUsd ?? 0);
+    const usoEvento = {
+      tokens_entrada: resultado.uso.tokensEntrada,
+      tokens_salida: resultado.uso.tokensSalida,
+      ...(resultado.uso.turnos !== undefined ? { turnos: resultado.uso.turnos } : {}),
+    };
+
     if (!resultado.exito || !resultado.output) {
       const fallo: FalloEvaluacion = {
         tipo: "agente",
@@ -358,7 +365,7 @@ export async function ejecutarSubtarea(
         sub,
         fallo,
         true,
-        { modelo: decision.modelo, costoUsd: costo.desconocido ? 0 : (costo.montoUsd ?? 0), yaEnVerify: false },
+        { modelo: decision.modelo, costoUsd: costoUsdEfectivo, yaEnVerify: false, uso: resultado.uso },
       );
       if (salida) return salida;
       continuacionResumen = null;
@@ -382,7 +389,12 @@ export async function ejecutarSubtarea(
         tipo: "entrada_requerida",
         paso: subtarea.id,
         agente: rol,
-        payload: { pregunta },
+        payload: {
+          pregunta,
+          costo_usd: costoUsdEfectivo,
+          modelo: decision.modelo,
+          ...usoEvento,
+        },
       });
       await deps.fs.escribirArchivo(
         rutaEspera(dirBatuta, runId),
@@ -412,7 +424,7 @@ export async function ejecutarSubtarea(
           sub,
           fallo,
           true,
-          { modelo: decision.modelo, costoUsd: 0, yaEnVerify: false },
+          { modelo: decision.modelo, costoUsd: costoUsdEfectivo, yaEnVerify: false, uso: resultado.uso },
         );
         if (salida) return salida;
         continuacionResumen = null;
@@ -428,6 +440,9 @@ export async function ejecutarSubtarea(
           resumen: output.summary,
           continuation_notes: output.continuation_notes,
           continuacion: sub.continuaciones,
+          costo_usd: costoUsdEfectivo,
+          modelo: decision.modelo,
+          ...usoEvento,
         },
       });
       continuacionResumen = {
@@ -452,7 +467,7 @@ export async function ejecutarSubtarea(
         sub,
         fallo,
         true,
-        { modelo: decision.modelo, costoUsd: 0, yaEnVerify: false },
+        { modelo: decision.modelo, costoUsd: costoUsdEfectivo, yaEnVerify: false, uso: resultado.uso },
       );
       if (salida) return salida;
       continuacionResumen = null;
@@ -471,7 +486,8 @@ export async function ejecutarSubtarea(
       sub,
       subtarea,
       decision.modelo,
-      costo.desconocido ? 0 : (costo.montoUsd ?? 0),
+      costoUsdEfectivo,
+      resultado.uso,
     );
     if (evaluacion === "completada") {
       return null;
@@ -489,7 +505,12 @@ export async function registrarFalloIntento(
   sub: ProgresoSubtarea,
   fallo: FalloEvaluacion,
   resetWorktree: boolean,
-  evento: { modelo: string; costoUsd: number; yaEnVerify: boolean },
+  evento: {
+    modelo: string;
+    costoUsd: number;
+    yaEnVerify: boolean;
+    uso?: { tokensEntrada: number; tokensSalida: number; turnos?: number };
+  },
 ): Promise<ResultadoMotor | null> {
   const informe = recortarInformeFallo(fallo);
   const firma = firmaFallo(fallo);
@@ -497,7 +518,17 @@ export async function registrarFalloIntento(
     await deps.store.agregar(runId, {
       tipo: "agente_completado",
       paso: sub.id,
-      payload: { costo_usd: evento.costoUsd, modelo: evento.modelo },
+      payload: {
+        costo_usd: evento.costoUsd,
+        modelo: evento.modelo,
+        ...(evento.uso
+          ? {
+              tokens_entrada: evento.uso.tokensEntrada,
+              tokens_salida: evento.uso.tokensSalida,
+              ...(evento.uso.turnos !== undefined ? { turnos: evento.uso.turnos } : {}),
+            }
+          : {}),
+      },
     });
   }
   sub.intentos += 1;
@@ -542,12 +573,23 @@ export async function evaluarExito(
   subtarea: Subtask,
   modelo: string,
   costoUsd: number,
+  uso?: { tokensEntrada: number; tokensSalida: number; turnos?: number },
 ): Promise<ResultadoMotor | "completada" | null> {
   if (!progreso.worktree) throw new Error(`Sin worktree para ${runId}`);
   await deps.store.agregar(runId, {
     tipo: "agente_completado",
     paso: subtarea.id,
-    payload: { costo_usd: costoUsd, modelo },
+    payload: {
+      costo_usd: costoUsd,
+      modelo,
+      ...(uso
+        ? {
+            tokens_entrada: uso.tokensEntrada,
+            tokens_salida: uso.tokensSalida,
+            ...(uso.turnos !== undefined ? { turnos: uso.turnos } : {}),
+          }
+        : {}),
+    },
   });
   let cambios: CambioArchivo[];
   try {

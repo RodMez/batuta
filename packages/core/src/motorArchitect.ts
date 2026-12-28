@@ -65,10 +65,18 @@ function huellaCambios(cambios: readonly CambioArchivo[]): string {
   );
 }
 
+type MetaUsoArchitect = {
+  costoUsd: number;
+  modelo: string;
+  tokensEntrada: number;
+  tokensSalida: number;
+  turnos?: number;
+};
+
 type ResultadoLlamadaArchitect =
   | { tipo: "pausa"; resultado: ResultadoMotor }
   | { tipo: "salida_invalida"; error: string }
-  | { tipo: "ok"; structuredOutput: unknown };
+  | { tipo: "ok"; structuredOutput: unknown; usoMeta: MetaUsoArchitect };
 
 async function invocarArchitect(params: {
   deps: DependenciasMotor;
@@ -371,7 +379,17 @@ async function invocarArchitect(params: {
     };
   }
 
-  return { tipo: "ok", structuredOutput: resultado.structuredOutput };
+  return {
+    tipo: "ok",
+    structuredOutput: resultado.structuredOutput,
+    usoMeta: {
+      costoUsd: costo.desconocido ? 0 : (costo.montoUsd ?? 0),
+      modelo: decision.modelo,
+      tokensEntrada: resultado.uso.tokensEntrada,
+      tokensSalida: resultado.uso.tokensSalida,
+      turnos: resultado.uso.turnos,
+    },
+  };
 }
 
 async function pedirEntradaArchitect(
@@ -382,6 +400,7 @@ async function pedirEntradaArchitect(
   progreso: ProgresoMotor,
   fase: "spec" | "plan",
   preguntaCruda: string,
+  usoMeta?: MetaUsoArchitect,
 ): Promise<ResultadoMotor> {
   if (progreso.preguntasUsadas >= config.limites.preguntas_bloqueantes) {
     return fallarEjecucion(
@@ -404,7 +423,18 @@ async function pedirEntradaArchitect(
     tipo: "entrada_requerida",
     paso: fase === "spec" ? "ARCH-SPEC" : "ARCH-PLAN",
     agente: "architect",
-    payload: { pregunta },
+    payload: {
+      pregunta,
+      ...(usoMeta
+        ? {
+            costo_usd: usoMeta.costoUsd,
+            modelo: usoMeta.modelo,
+            tokens_entrada: usoMeta.tokensEntrada,
+            tokens_salida: usoMeta.tokensSalida,
+            ...(usoMeta.turnos !== undefined ? { turnos: usoMeta.turnos } : {}),
+          }
+        : {}),
+    },
   });
   await deps.fs.escribirArchivo(
     rutaEspera(dirBatuta, runId),
@@ -464,6 +494,7 @@ export async function ejecutarArchitectSpec(
       progreso,
       "spec",
       specSalida.blocking_question,
+      llamada.usoMeta,
     );
   }
   if (specSalida.status === "FAILED") {
@@ -556,6 +587,7 @@ export async function ejecutarArchitectPlan(
         progreso,
         "plan",
         planSalida.blocking_question,
+        llamada.usoMeta,
       );
     }
     if (planSalida.status === "FAILED") {
