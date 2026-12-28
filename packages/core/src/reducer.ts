@@ -130,6 +130,25 @@ function imposible(evento: BatutaEvent, estado: RunState, ayuda: string): Error 
   );
 }
 
+function acumularCosto(actual: number, delta: number): number {
+  return Math.round((actual + delta) * 1_000_000) / 1_000_000;
+}
+
+function aplicarUsoOpcional(base: RunState, evento: BatutaEvent): RunState {
+  const { costo_usd, modelo } = leerPayload(UsoCostoOpcionalPayloadSchema, evento);
+  if (costo_usd === undefined && modelo === undefined) {
+    return base;
+  }
+  return {
+    ...base,
+    presupuesto_acumulado_usd:
+      costo_usd !== undefined
+        ? acumularCosto(base.presupuesto_acumulado_usd, costo_usd)
+        : base.presupuesto_acumulado_usd,
+    modelo_activo: modelo ?? base.modelo_activo,
+  };
+}
+
 /** Estado inicial de una ejecución recién creada (función pura). */
 export function estadoInicial(runId: string): RunState {
   return {
@@ -243,13 +262,13 @@ export function applyEvent(estado: RunState, evento: BatutaEvent): RunState {
         AgenteCompletadoPayloadSchema,
         evento,
       );
-      const acumulado =
-        Math.round((estado.presupuesto_acumulado_usd + costo_usd) * 1_000_000) /
-        1_000_000;
       return {
         ...base,
         estado: "VERIFY",
-        presupuesto_acumulado_usd: acumulado,
+        presupuesto_acumulado_usd: acumularCosto(
+          estado.presupuesto_acumulado_usd,
+          costo_usd,
+        ),
         modelo_activo: modelo,
       };
     }
@@ -316,7 +335,11 @@ export function applyEvent(estado: RunState, evento: BatutaEvent): RunState {
           "Hay una puerta pendiente: no se puede abrir una espera de entrada sin resolverla.",
         );
       }
-      return { ...base, estado: "WAITING_INPUT", puerta_pendiente: null };
+      return {
+        ...aplicarUsoOpcional(base, evento),
+        estado: "WAITING_INPUT",
+        puerta_pendiente: null,
+      };
     }
     case "entrada_recibida": {
       if (estado.estado !== "WAITING_INPUT") {
@@ -356,9 +379,11 @@ export function applyEvent(estado: RunState, evento: BatutaEvent): RunState {
       }
       return base;
     }
-    case "advertencia":
-    case "contexto_resumido": {
+    case "advertencia": {
       return base;
+    }
+    case "contexto_resumido": {
+      return aplicarUsoOpcional(base, evento);
     }
   }
 }
