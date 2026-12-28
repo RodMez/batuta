@@ -89,6 +89,8 @@ Opciones globales: `--repo <dir>`, `--debug`, `-v, --version`, `-h, --help`.
 | `0` | Terminada en `DONE` o abortada correctamente |
 | `1` | Ejecución fallida |
 | `2` | Error de uso o argumentos inválidos |
+| `3` | Estado, registro o configuración corruptos |
+| `4` | Fallo interno inesperado |
 | `10` | Pausada esperando aprobación humana (`H0`–`H3`) |
 | `11` | Pausada esperando respuesta (`NEEDS_INPUT`) |
 | `12` | Pausada por cuota (`WAITING_QUOTA`) |
