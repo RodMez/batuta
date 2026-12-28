@@ -11,6 +11,7 @@ import {
 import {
   CODIGO_TERMINADA,
   CODIGO_USO,
+  clasificarCodigoError,
   formatearError,
   type ResultadoCLI,
 } from "../salida.js";
@@ -43,6 +44,6 @@ export async function ejecutarDoctor(
       codigo: hayErrores ? CODIGO_USO : CODIGO_TERMINADA,
     };
   } catch (error) {
-    return { texto: formatearError(error, args.debug), codigo: CODIGO_USO };
+    return { texto: formatearError(error, args.debug), codigo: clasificarCodigoError(error) };
   }
 }

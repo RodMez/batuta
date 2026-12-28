@@ -4,7 +4,7 @@ import {
   type EntornoCLI,
 } from "../contexto.js";
 import {
-  CODIGO_USO,
+  clasificarCodigoError,
   formatearError,
   presentarResultado,
   type ResultadoCLI,
@@ -32,6 +32,6 @@ export async function ejecutarResume(
     const resultado = await motor.reanudar(args.runId, dirBatuta);
     return presentarResultado(resultado, dirBatuta);
   } catch (error) {
-    return { texto: formatearError(error, args.debug), codigo: CODIGO_USO };
+    return { texto: formatearError(error, args.debug), codigo: clasificarCodigoError(error) };
   }
 }
