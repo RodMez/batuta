@@ -662,4 +662,42 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
     const estado = await store.estado(res.runId);
     expect(estado.presupuesto_acumulado_usd).toBe(0.006);
   });
+
+  it("WP-14a (C-22): si crearWorktree o ejecutor en preparacion lanzan, la ejecucion termina en FAILED con salida saneada", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const reloj = crearRelojFijo();
+    const dirBatuta = "/batuta";
+    const store = new RunStore(dirBatuta, fs, reloj);
+    const gitFalla = crearGitMock({ listarCambios: async () => [] });
+    gitFalla.crearWorktree = async () => {
+      throw new Error("fallo creando worktree con token sk-1234567890abcdef1234567890");
+    };
+    const motor = new MotorFlujo({
+      runner: crearRunnerExito(),
+      git: gitFalla,
+      ejecutor: crearEjecutorOk(),
+      store,
+      reloj,
+      notificador: new NotificadorNulo(),
+      fs,
+    });
+    const res = await motor.iniciar({
+      config: configSinAprobaciones(),
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+    expect(res.resultado).toBe("fallida");
+    if (res.resultado === "fallida") {
+      expect(res.motivo).toContain("[REDACTADO]");
+      expect(res.motivo).not.toContain("sk-1234567890abcdef1234567890");
+    }
+    const estado = await store.estado(res.runId);
+    expect(estado.estado).toBe("FAILED");
+    const lectura = await store.leer(res.runId);
+    const ev = lectura.eventos.find((e) => e.tipo === "ejecucion_fallida");
+    expect(ev?.payload.motivo).toBe("worktree");
+  });
 });
