@@ -15,6 +15,7 @@ runner:
 
 preparacion:
   - "npm ci --ignore-scripts"
+  - "npx --no-install next typegen"
 
 # Valores sintéticos de prueba documentados en AGENTS.md de CuotaMoto (nunca secretos reales).
 entorno_gates:
