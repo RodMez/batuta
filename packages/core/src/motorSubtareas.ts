@@ -543,7 +543,7 @@ export async function registrarFalloIntento(
   }
   const siguiente = decidirRolReintento(sub, config.limites.intentos_por_subtarea);
   if (siguiente === null) {
-    const motivo = `Subtarea ${sub.id} fallida tras ${sub.intentos} intentos: ${informe.slice(0, 300)}`;
+    const motivo = `Subtarea ${sub.id} fallida tras ${sub.intentos} intentos: ${informe}`;
     return fallarEjecucion(deps, dirBatuta, runId, progreso, motivo);
   }
   if (siguiente === "debugger") {
@@ -787,6 +787,18 @@ export async function evaluarExito(
       { modelo, costoUsd, yaEnVerify: true },
     );
   }
+  await deps.store.agregar(runId, {
+    tipo: "gate_ejecutado",
+    paso: subtarea.id,
+    payload: {
+      nombre: "politica-diff-post-gates",
+      comando: "politica-diff-post-gates",
+      resultado: "pasa",
+      codigo_salida: 0,
+      duracion_ms: 0,
+      timeout_vencido: false,
+    },
+  });
 
   const mensaje = `feat(${subtarea.id}): ${subtarea.titulo}`;
   const resCommit = await deps.git.confirmarSubtarea(
