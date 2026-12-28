@@ -137,7 +137,7 @@ export function construirPromptCortoArchitectAgy(
   const objetivo =
     fase === "spec"
       ? "Lee el brief y devuelve spec_markdown según el esquema (no escribas archivos)."
-      : "Lee la spec aprobada y devuelve plan según el esquema (id ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$, archivos no vacío; no partas un archivo pequeño <300 líneas en varias subtareas ni separes tests del mismo módulo; no escribas archivos).";
+      : "Lee la spec y devuelve plan (id ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$, no dividas archivos <300 líneas; no escribas).";
   const lineas = [
     `Rol: architect (SOLO LECTURA, fase: ${fase}).`,
     `Contexto:`,
