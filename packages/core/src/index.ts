@@ -214,7 +214,9 @@ export type {
   ModuloGit,
   OpcionesCrearWorktree,
   OpcionesListarCambios,
+  OpcionesEliminarWorktree,
   ResultadoCommitSubtarea,
+  ResultadoLimpiezaWorktree,
   WorktreeListado,
   WorktreesHuerfanos,
 } from "./git.js";

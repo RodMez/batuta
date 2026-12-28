@@ -123,7 +123,11 @@ function crearGitMock(opciones: {
       })),
     listarCambios: opciones.listarCambios,
     volverACommit: async () => undefined,
-    eliminarWorktree: async () => undefined,
+    eliminarWorktree: async () => ({
+      worktreeEliminado: true,
+      ramaEliminada: true,
+      errores: [],
+    }),
     listarWorktrees: async () => [],
     detectarHuerfanos: async () => ({
       worktreesHuerfanos: [],
