@@ -104,6 +104,7 @@ export {
   EntradaRecibidaPayloadSchema,
   LimitePayloadSchema,
   PausaCuotaPayloadSchema,
+  UsoCostoOpcionalPayloadSchema,
   applyEvent,
   esEstadoTerminal,
   estadoInicial,
@@ -115,6 +116,7 @@ export type {
   EntradaRecibidaPayload,
   LimitePayload,
   PausaCuotaPayload,
+  UsoCostoOpcionalPayload,
 } from "./reducer.js";
 export {
   dirCheckpoints,

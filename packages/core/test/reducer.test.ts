@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  AgenteCompletadoPayloadSchema,
+  UsoCostoOpcionalPayloadSchema,
   applyEvent,
   estadoInicial,
   rebuildState,
@@ -205,5 +207,31 @@ describe("reductor puro (CA-3, CA-4)", () => {
       }),
     );
     expect(trasMotor.estado).toBe("IMPLEMENT");
+  });
+
+  it("WP-12a (C-13, C-16): valida tokens opcionales en AgenteCompletado y UsoCostoOpcional", () => {
+    expect(
+      AgenteCompletadoPayloadSchema.parse({ costo_usd: 0.1, modelo: "m" }),
+    ).toEqual({ costo_usd: 0.1, modelo: "m" });
+    expect(
+      AgenteCompletadoPayloadSchema.parse({
+        costo_usd: 0.2,
+        modelo: "m",
+        tokens_entrada: 120,
+        tokens_salida: 30,
+        turnos: 2,
+      }),
+    ).toMatchObject({ tokens_entrada: 120, tokens_salida: 30, turnos: 2 });
+    expect(
+      AgenteCompletadoPayloadSchema.safeParse({
+        costo_usd: 0.1,
+        modelo: "m",
+        tokens_entrada: -1,
+      }).success,
+    ).toBe(false);
+    expect(UsoCostoOpcionalPayloadSchema.parse({})).toEqual({});
+    expect(
+      UsoCostoOpcionalPayloadSchema.parse({ costo_usd: 0.05, modelo: "m-b" }),
+    ).toEqual({ costo_usd: 0.05, modelo: "m-b" });
   });
 });

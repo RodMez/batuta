@@ -23,6 +23,20 @@ export const AgenteCompletadoPayloadSchema = z
   .strictObject({
     costo_usd: z.number().min(0),
     modelo: z.string().min(1),
+    tokens_entrada: z.number().int().nonnegative().optional(),
+    tokens_salida: z.number().int().nonnegative().optional(),
+    turnos: z.number().int().nonnegative().optional(),
+  })
+  .catchall(z.unknown());
+
+/** Payload opcional de costo y uso para eventos intermedios (`contexto_resumido`, `entrada_requerida`). */
+export const UsoCostoOpcionalPayloadSchema = z
+  .strictObject({
+    costo_usd: z.number().min(0).optional(),
+    modelo: z.string().min(1).optional(),
+    tokens_entrada: z.number().int().nonnegative().optional(),
+    tokens_salida: z.number().int().nonnegative().optional(),
+    turnos: z.number().int().nonnegative().optional(),
   })
   .catchall(z.unknown());
 
@@ -46,6 +60,9 @@ export const PausaCuotaPayloadSchema = z
 export type AprobacionPayload = z.infer<typeof AprobacionPayloadSchema>;
 export type AgenteCompletadoPayload = z.infer<
   typeof AgenteCompletadoPayloadSchema
+>;
+export type UsoCostoOpcionalPayload = z.infer<
+  typeof UsoCostoOpcionalPayloadSchema
 >;
 export type EntradaRecibidaPayload = z.infer<
   typeof EntradaRecibidaPayloadSchema
