@@ -1,6 +1,7 @@
 import {
   construirEntornoSesionAgy,
   resolverTipoRunner,
+  sanitizarSalidaPersistida,
   verificarPreflightClaudeCode,
   type BatutaConfig,
 } from "@batuta/core";
@@ -98,19 +99,28 @@ export async function ejecutarChequeos(
     });
   }
 
-  const sucios = await rutasSucias(entorno, opciones.repoDir);
-  if (sucios.length > 0) {
-    const muestra = sucios.slice(0, 5).join(", ");
+  try {
+    const sucios = await rutasSucias(entorno, opciones.repoDir);
+    if (sucios.length > 0) {
+      const muestra = sucios.slice(0, 5).join(", ");
+      chequeos.push({
+        nombre: "arbol",
+        estado: "error",
+        detalle: `El árbol tiene ${sucios.length} cambio(s) sin confirmar (${muestra}${sucios.length > 5 ? ", …" : ""}). Confírmalos o descártalos antes de continuar.`,
+      });
+    } else {
+      chequeos.push({
+        nombre: "arbol",
+        estado: "correcto",
+        detalle: "Árbol limpio (sin contar .batuta/).",
+      });
+    }
+  } catch (error) {
+    const detalle = error instanceof Error ? error.message : String(error);
     chequeos.push({
       nombre: "arbol",
       estado: "error",
-      detalle: `El árbol tiene ${sucios.length} cambio(s) sin confirmar (${muestra}${sucios.length > 5 ? ", …" : ""}). Confírmalos o descártalos antes de continuar.`,
-    });
-  } else {
-    chequeos.push({
-      nombre: "arbol",
-      estado: "correcto",
-      detalle: "Árbol limpio (sin contar .batuta/).",
+      detalle: `No se pudo comprobar el estado del árbol: ${detalle}`,
     });
   }
 
@@ -310,7 +320,12 @@ async function rutasSucias(
     ["status", "--porcelain=v1", "-z", "-uall"],
     { cwd: repoDir },
   );
-  if (res.codigoSalida !== 0) return [];
+  if (res.codigoSalida !== 0) {
+    const err = sanitizarSalidaPersistida(res.salidaError.trim(), { maxBytes: 500 });
+    throw new Error(
+      `git status falló (código ${res.codigoSalida ?? "null"})${err ? `: ${err}` : ""}`,
+    );
+  }
   const sucias: string[] = [];
   for (const token of res.salidaEstandar.split("\0")) {
     if (token.length < 4) continue;

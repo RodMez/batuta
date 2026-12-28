@@ -698,5 +698,36 @@ describe("manejadores de la CLI", () => {
     expect(v?.estado).toBe("error");
     expect(v?.detalle).toMatch(/variables_modelo/i);
   });
+
+  it("WP-14b (C-26): rutasSucias en preflight falla cerrado si git status devuelve codigo distinto de 0", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const configPath = join(repoDir, "batuta.yaml");
+    await writeFile(configPath, CONFIG_LIBRE, "utf8");
+    const ejecutorFalla: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("no usado");
+      },
+      ejecutarArgs: async (bin, args) => {
+        if (bin === "git" && args[0] === "status") {
+          return {
+            codigoSalida: 128,
+            salidaEstandar: "",
+            salidaError: "fatal: index corrupto",
+            duracionMs: 5,
+            timeoutVencido: false,
+          };
+        }
+        return new EjecutorComandosReal().ejecutarArgs(bin, args, { cwd: repoDir });
+      },
+    };
+    const { chequeos } = await ejecutarChequeos(
+      { ...entornoReal(), ejecutor: ejecutorFalla },
+      { repoDir, configPath, simulado: true },
+    );
+    const arbol = chequeos.find((c) => c.nombre === "arbol");
+    expect(arbol?.estado).toBe("error");
+    expect(arbol?.detalle).toMatch(/git status.*128|index corrupto/i);
+  });
 });
 
