@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -167,5 +167,72 @@ describe("exclusión de .batuta en worktrees (C-02, C-11)", () => {
     expect(fs.verArchivo(join(r1.dirContexto, "spec.md"))).toBeUndefined();
     expect(fs.verArchivo(join(r1.dirContexto, "feedback.md"))).toBeUndefined();
     expect(fs.verArchivo(join(r1.dirContexto, "AGENTS.md"))).toBeUndefined();
+  });
+
+  it("WP-17 (C-28): rechaza symlinks/junctions y escapes realpath en .batuta/contexto", async () => {
+    const fs1 = new SistemaArchivosMemoria();
+    const wt = resolve("wt-sym");
+    fs1.marcarEnlaceSimbolico(join(wt, ".batuta"));
+    await expect(
+      escribirContextoEnWorktree(fs1, wt, {
+        spec: "# spec",
+        plan: { subtareas: [SUBTAREA] },
+        subtarea: SUBTAREA,
+      }),
+    ).rejects.toThrow(/enlace simbólico|junction/i);
+
+    const fs2 = new SistemaArchivosMemoria();
+    fs2.marcarEnlaceSimbolico(join(wt, ".batuta", "contexto"));
+    await expect(
+      escribirContextoArchitectEnWorktree(fs2, wt, { brief: "# b" }),
+    ).rejects.toThrow(/enlace simbólico|junction/i);
+
+    const fs3 = new SistemaArchivosMemoria();
+    fs3.fijarRutaReal(wt, resolve("wt-sym-real"));
+    fs3.fijarRutaReal(join(wt, ".batuta", "contexto"), resolve("fuera-del-wt"));
+    await expect(
+      escribirContextoEnWorktree(fs3, wt, {
+        spec: "# spec",
+        plan: { subtareas: [SUBTAREA] },
+        subtarea: SUBTAREA,
+      }),
+    ).rejects.toThrow(/fuera del worktree/i);
+
+    const fs4 = new SistemaArchivosMemoria();
+    fs4.marcarEnlaceSimbolico(join(wt, ".batuta", "contexto", "spec.md"));
+    await expect(
+      escribirContextoEnWorktree(fs4, wt, {
+        spec: "# spec",
+        plan: { subtareas: [SUBTAREA] },
+        subtarea: SUBTAREA,
+      }),
+    ).rejects.toThrow(/enlace simbólico/i);
+  });
+
+  it("WP-17 (C-28): rechaza symlink real en disco si el sistema permite crearlo", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "batuta-wp17-"));
+    const wt = join(baseDir, "wt");
+    const destino = join(baseDir, "fuera");
+    await mkdir(wt, { recursive: true });
+    await mkdir(destino, { recursive: true });
+    limpiezas.push(() => rm(baseDir, { recursive: true, force: true }));
+
+    try {
+      await symlink(destino, join(wt, ".batuta"), process.platform === "win32" ? "junction" : "dir");
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === "EPERM" || code === "EACCES") {
+        return;
+      }
+      throw error;
+    }
+
+    await expect(
+      escribirContextoEnWorktree(sistemaArchivosNode, wt, {
+        spec: "# spec",
+        plan: { subtareas: [SUBTAREA] },
+        subtarea: SUBTAREA,
+      }),
+    ).rejects.toThrow(/enlace simbólico|junction/i);
   });
 });

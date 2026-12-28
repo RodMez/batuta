@@ -23,6 +23,20 @@ export const AgenteCompletadoPayloadSchema = z
   .strictObject({
     costo_usd: z.number().min(0),
     modelo: z.string().min(1),
+    tokens_entrada: z.number().int().nonnegative().optional(),
+    tokens_salida: z.number().int().nonnegative().optional(),
+    turnos: z.number().int().nonnegative().optional(),
+  })
+  .catchall(z.unknown());
+
+/** Payload opcional de costo y uso para eventos intermedios (`contexto_resumido`, `entrada_requerida`). */
+export const UsoCostoOpcionalPayloadSchema = z
+  .strictObject({
+    costo_usd: z.number().min(0).optional(),
+    modelo: z.string().min(1).optional(),
+    tokens_entrada: z.number().int().nonnegative().optional(),
+    tokens_salida: z.number().int().nonnegative().optional(),
+    turnos: z.number().int().nonnegative().optional(),
   })
   .catchall(z.unknown());
 
@@ -46,6 +60,9 @@ export const PausaCuotaPayloadSchema = z
 export type AprobacionPayload = z.infer<typeof AprobacionPayloadSchema>;
 export type AgenteCompletadoPayload = z.infer<
   typeof AgenteCompletadoPayloadSchema
+>;
+export type UsoCostoOpcionalPayload = z.infer<
+  typeof UsoCostoOpcionalPayloadSchema
 >;
 export type EntradaRecibidaPayload = z.infer<
   typeof EntradaRecibidaPayloadSchema
@@ -111,6 +128,25 @@ function imposible(evento: BatutaEvent, estado: RunState, ayuda: string): Error 
   return new Error(
     `Transición imposible: ${evento.tipo} no puede seguir a ${estado.estado} (evento ${evento.id}). ${ayuda}`,
   );
+}
+
+function acumularCosto(actual: number, delta: number): number {
+  return Math.round((actual + delta) * 1_000_000) / 1_000_000;
+}
+
+function aplicarUsoOpcional(base: RunState, evento: BatutaEvent): RunState {
+  const { costo_usd, modelo } = leerPayload(UsoCostoOpcionalPayloadSchema, evento);
+  if (costo_usd === undefined && modelo === undefined) {
+    return base;
+  }
+  return {
+    ...base,
+    presupuesto_acumulado_usd:
+      costo_usd !== undefined
+        ? acumularCosto(base.presupuesto_acumulado_usd, costo_usd)
+        : base.presupuesto_acumulado_usd,
+    modelo_activo: modelo ?? base.modelo_activo,
+  };
 }
 
 /** Estado inicial de una ejecución recién creada (función pura). */
@@ -226,13 +262,13 @@ export function applyEvent(estado: RunState, evento: BatutaEvent): RunState {
         AgenteCompletadoPayloadSchema,
         evento,
       );
-      const acumulado =
-        Math.round((estado.presupuesto_acumulado_usd + costo_usd) * 1_000_000) /
-        1_000_000;
       return {
         ...base,
         estado: "VERIFY",
-        presupuesto_acumulado_usd: acumulado,
+        presupuesto_acumulado_usd: acumularCosto(
+          estado.presupuesto_acumulado_usd,
+          costo_usd,
+        ),
         modelo_activo: modelo,
       };
     }
@@ -299,7 +335,11 @@ export function applyEvent(estado: RunState, evento: BatutaEvent): RunState {
           "Hay una puerta pendiente: no se puede abrir una espera de entrada sin resolverla.",
         );
       }
-      return { ...base, estado: "WAITING_INPUT", puerta_pendiente: null };
+      return {
+        ...aplicarUsoOpcional(base, evento),
+        estado: "WAITING_INPUT",
+        puerta_pendiente: null,
+      };
     }
     case "entrada_recibida": {
       if (estado.estado !== "WAITING_INPUT") {
@@ -339,9 +379,11 @@ export function applyEvent(estado: RunState, evento: BatutaEvent): RunState {
       }
       return base;
     }
-    case "advertencia":
-    case "contexto_resumido": {
+    case "advertencia": {
       return base;
+    }
+    case "contexto_resumido": {
+      return aplicarUsoOpcional(base, evento);
     }
   }
 }

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { dirBatutaDe, resolverRepo, type EntornoCLI } from "../contexto.js";
 import {
   CODIGO_TERMINADA,
-  CODIGO_USO,
+  clasificarCodigoError,
   formatearError,
   type ResultadoCLI,
 } from "../salida.js";
@@ -64,7 +64,7 @@ export async function ejecutarStatus(
   try {
     return await ejecutarStatusInterno(args, entorno);
   } catch (error) {
-    return { texto: formatearError(error, args.debug), codigo: CODIGO_USO };
+    return { texto: formatearError(error, args.debug), codigo: clasificarCodigoError(error) };
   }
 }
 

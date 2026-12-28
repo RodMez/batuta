@@ -129,7 +129,11 @@ describe("motorArchitect (Hito 8 / ADR 026)", () => {
       volverACommit: async () => {
         onVolverACommit?.();
       },
-      eliminarWorktree: async () => undefined,
+      eliminarWorktree: async () => ({
+        worktreeEliminado: true,
+        ramaEliminada: true,
+        errores: [],
+      }),
       listarWorktrees: async () => [],
       detectarHuerfanos: async () => ({ worktreesHuerfanos: [], ramasHuerfanas: [] }),
     };

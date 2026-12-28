@@ -66,6 +66,20 @@ export interface WorktreesHuerfanos {
   ramasHuerfanas: string[];
 }
 
+/** Resultado detallado al eliminar un worktree y su rama (WP-16 / C-21). */
+export interface ResultadoLimpiezaWorktree {
+  worktreeEliminado: boolean;
+  ramaEliminada: boolean;
+  errores: string[];
+}
+
+export interface OpcionesEliminarWorktree {
+  /** Rama a borrar aunque la carpeta del worktree ya no exista. */
+  rama?: string;
+  /** Repositorio principal desde donde borrar la rama si falta el worktree. */
+  dirPrincipal?: string;
+}
+
 /** Interfaz inyectable para el módulo de operaciones Git. */
 export interface ModuloGit {
   comprobacionesPrevias(
@@ -92,7 +106,10 @@ export interface ModuloGit {
 
   volverACommit(rutaWorktree: string, commit: string): Promise<void>;
 
-  eliminarWorktree(rutaWorktree: string): Promise<void>;
+  eliminarWorktree(
+    rutaWorktree: string,
+    opciones?: OpcionesEliminarWorktree,
+  ): Promise<ResultadoLimpiezaWorktree>;
 
   listarWorktrees(directorioRepo: string): Promise<WorktreeListado[]>;
 
@@ -929,12 +946,45 @@ export class ModuloGitReal implements ModuloGit {
     }
   }
 
-  async eliminarWorktree(rutaWorktree: string): Promise<void> {
+  async eliminarWorktree(
+    rutaWorktree: string,
+    opciones?: OpcionesEliminarWorktree,
+  ): Promise<ResultadoLimpiezaWorktree> {
     const rutaNorm = resolve(rutaWorktree);
+    const errores: string[] = [];
 
-    // 1. Si no existe en disco, intentar prune y limpiar
+    // 1. Si no existe en disco, ejecutar prune primero (libera la rama del registro)
+    //    y borrar la rama por nombre si se indicó.
     if (!existsSync(rutaNorm)) {
-      return;
+      let ramaEliminada = true;
+      if (opciones?.dirPrincipal) {
+        const dirPrincipalAbs = resolve(opciones.dirPrincipal);
+        const resPrune = await this.ejecutarGit(
+          ["worktree", "prune"],
+          dirPrincipalAbs,
+        );
+        if (resPrune.codigoSalida !== 0) {
+          errores.push(
+            `Error en git worktree prune: ${resPrune.salidaError.trim() || `código ${resPrune.codigoSalida}`}`,
+          );
+        }
+        if (opciones.rama && opciones.rama.startsWith("batuta/")) {
+          const resBranch = await this.ejecutarGit(
+            ["branch", "-D", "--", opciones.rama],
+            dirPrincipalAbs,
+          );
+          if (
+            resBranch.codigoSalida !== 0 &&
+            !/not found/i.test(resBranch.salidaError)
+          ) {
+            ramaEliminada = false;
+            errores.push(
+              `No se pudo eliminar la rama "${opciones.rama}": ${resBranch.salidaError.trim() || `código ${resBranch.codigoSalida}`}`,
+            );
+          }
+        }
+      }
+      return { worktreeEliminado: true, ramaEliminada, errores };
     }
 
     // 2. Validar que sea un worktree de Batuta (rechaza repo principal y ramas ajenas)
@@ -958,17 +1008,40 @@ export class ModuloGitReal implements ModuloGit {
       if (resRemove.codigoSalida !== 0) {
         try {
           await rm(rutaNorm, { recursive: true, force: true });
-        } catch {
-          // Ignorar si ya se eliminó
+        } catch (error) {
+          errores.push(
+            `No se pudo borrar la carpeta del worktree "${rutaNorm}": ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
       }
     }
+    const worktreeEliminado = !existsSync(rutaNorm);
+    if (!worktreeEliminado) {
+      errores.push(`El worktree "${rutaNorm}" sigue existiendo en disco.`);
+    }
 
-    // 4. Eliminar la rama batuta/<run_id>
-    await this.ejecutarGit(["branch", "-D", "--", rama], dirPrincipal);
+    // 4. Limpiar registros de worktrees antes de borrar la rama (libera locks tras fallback rm).
+    const resPrune = await this.ejecutarGit(["worktree", "prune"], dirPrincipal);
+    if (resPrune.codigoSalida !== 0) {
+      errores.push(
+        `Error en git worktree prune: ${resPrune.salidaError.trim() || `código ${resPrune.codigoSalida}`}`,
+      );
+    }
 
-    // 5. Limpiar registros de worktrees
-    await this.ejecutarGit(["worktree", "prune"], dirPrincipal);
+    // 5. Eliminar la rama batuta/<run_id>
+    const resBranch = await this.ejecutarGit(
+      ["branch", "-D", "--", rama],
+      dirPrincipal,
+    );
+    const ramaEliminada =
+      resBranch.codigoSalida === 0 || /not found/i.test(resBranch.salidaError);
+    if (!ramaEliminada) {
+      errores.push(
+        `No se pudo eliminar la rama "${rama}": ${resBranch.salidaError.trim() || `código ${resBranch.codigoSalida}`}`,
+      );
+    }
+
+    return { worktreeEliminado, ramaEliminada, errores };
   }
 
   async listarWorktrees(directorioRepo: string): Promise<WorktreeListado[]> {

@@ -12,6 +12,7 @@ import { ejecutarResume } from "./comandos/resume.js";
 import { ejecutarAbort } from "./comandos/abort.js";
 import { ejecutarDoctor } from "./comandos/doctor.js";
 import {
+  clasificarCodigoError,
   manejarErrorParseo,
   type ResultadoCLI,
 } from "./salida.js";
@@ -74,7 +75,22 @@ export function createProgram(
     .helpOption("-h, --help", "Muestra la ayuda del comando")
     .addHelpCommand(false)
     .option("--repo <dir>", "Directorio del repositorio (por defecto, el actual)")
-    .option("--debug", "Muestra rastros de pila en los errores");
+    .option("--debug", "Muestra rastros de pila en los errores")
+    .addHelpText(
+      "after",
+      [
+        "",
+        "Códigos de salida:",
+        "  0   Terminada en DONE o abortada",
+        "  1   Ejecución fallida",
+        "  2   Error de uso o argumentos",
+        "  3   Estado, registro o configuración corruptos",
+        "  4   Fallo interno inesperado",
+        "  10  Pausada esperando aprobación humana (H0–H3)",
+        "  11  Pausada esperando respuesta (NEEDS_INPUT)",
+        "  12  Pausada por cuota (WAITING_QUOTA)",
+      ].join("\n"),
+    );
 
   program
     .command("run")
@@ -279,6 +295,6 @@ const executedFilePath = process.argv[1] ? path.resolve(process.argv[1]) : "";
 if (executedFilePath && path.resolve(currentFilePath) === executedFilePath) {
   runCli().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 2;
+    process.exitCode = clasificarCodigoError(error);
   });
 }

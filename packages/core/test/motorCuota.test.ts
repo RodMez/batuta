@@ -272,4 +272,79 @@ describe("MotorFlujo - Pausa por Cuota y Reanudación (WAITING_QUOTA)", () => {
     expect(runner.llamadas.length).toBeGreaterThan(0);
     expect(runner.llamadas[0]?.contexto.limites?.timeoutMs).toBe(300_000);
   }, 30_000);
+
+  it("WP-11 (C-12): NEEDS_CONTINUATION + cuota_agotada + resume + fallo no lanza Transición imposible", async () => {
+    const repo = await crearRepo();
+    const dirBatuta = join(repo, ".batuta");
+    const ejecutor = new EjecutorComandosReal();
+    const git = new ModuloGitReal(ejecutor);
+    const reloj = crearRelojFijo("2026-10-13T20:00:00Z");
+    const store = new RunStore(dirBatuta, sistemaArchivosNode, reloj);
+
+    let llamada = 0;
+    const runner = new RunnerGuionado(async (_n, _input, contexto) => {
+      llamada++;
+      if (llamada === 1) {
+        return {
+          ...resultadoExito("avance parcial"),
+          output: {
+            status: "NEEDS_CONTINUATION",
+            summary: "mitad hecha",
+            files_modified: [],
+            reported_checks: [],
+            continuation_notes: "seguir con src/index.ts",
+            blocking_question: "",
+          },
+        };
+      }
+      if (llamada === 2) {
+        return resultadoCuotaAgotada("2026-10-14T05:00:00Z");
+      }
+      if (llamada === 3) {
+        return {
+          ...resultadoExito("fallo tras resume"),
+          exito: false,
+          output: null,
+          motivoFallo: "error_proceso",
+        };
+      }
+      await mkdir(join(contexto.directorioTrabajo, "src"), { recursive: true });
+      await writeFile(
+        join(contexto.directorioTrabajo, "src", "index.ts"),
+        "export const recuperado = true;\n",
+        "utf8",
+      );
+      return resultadoExito("recuperado");
+    });
+
+    const motor = new MotorFlujo({
+      runner,
+      git,
+      ejecutor,
+      store,
+      reloj,
+      notificador: new NotificadorGrabador(),
+      fs: sistemaArchivosNode,
+    });
+
+    const resPausa = await motor.iniciar({
+      config: configBase(repo),
+      specContenido: SPEC_TXT,
+      planContenido: PLAN_OBJ,
+      reglasRepo: "reglas",
+      directorioRepo: repo,
+      dirBatuta,
+    });
+    expect(resPausa.resultado).toBe("pausa-cuota");
+    expect((await store.estado(resPausa.runId)).estado).toBe("WAITING_QUOTA");
+
+    const resFinal = await motor.reanudar(resPausa.runId, dirBatuta);
+    expect(resFinal.resultado).toBe("terminada");
+    const lectura = await store.leer(resPausa.runId);
+    const tipos = lectura.eventos.map((e) => e.tipo);
+    expect(tipos).toContain("contexto_resumido");
+    expect(tipos).toContain("ejecucion_pausada_por_cuota");
+    expect(tipos).toContain("ejecucion_reanudada");
+    expect(tipos).toContain("reintento_programado");
+  }, 30_000);
 });

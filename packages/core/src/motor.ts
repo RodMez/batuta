@@ -121,14 +121,32 @@ export class MotorFlujo {
     await guardarProgreso(this.deps.fs, dirBatuta, runId, progreso);
 
     const refBase = opciones.refBase ?? "HEAD";
-    const info = await this.deps.git.crearWorktree(
-      opciones.directorioRepo,
-      runId,
-      {
-        refBase,
-        directorioWorktrees: opciones.config.directorio_worktrees,
-      },
-    );
+    let info;
+    try {
+      info = await this.deps.git.crearWorktree(
+        opciones.directorioRepo,
+        runId,
+        {
+          refBase,
+          directorioWorktrees: opciones.config.directorio_worktrees,
+        },
+      );
+    } catch (error) {
+      const detalleCrudo = error instanceof Error ? error.message : String(error);
+      const detalle = sanitizarSalidaPersistida(detalleCrudo);
+      await this.deps.store.agregar(runId, {
+        tipo: "ejecucion_fallida",
+        payload: { motivo: "worktree", detalle },
+      });
+      progreso.motivoFallo = `Error al crear worktree: ${detalle}`;
+      await guardarProgreso(this.deps.fs, dirBatuta, runId, progreso);
+      await this.deps.notificador.notificar({
+        tipo: "fallo",
+        runId,
+        mensaje: progreso.motivoFallo,
+      });
+      return { resultado: "fallida", runId, motivo: progreso.motivoFallo };
+    }
     progreso.worktree = {
       ruta: info.ruta,
       rama: info.rama,
@@ -137,12 +155,22 @@ export class MotorFlujo {
     };
     await guardarProgreso(this.deps.fs, dirBatuta, runId, progreso);
 
-    const falloPrep = await this.ejecutarPreparacion(
-      dirBatuta,
-      runId,
-      opciones.config,
-      info.ruta,
-    );
+    let falloPrep: { comando: string; codigoSalida: number | null; detalle: string } | null;
+    try {
+      falloPrep = await this.ejecutarPreparacion(
+        dirBatuta,
+        runId,
+        opciones.config,
+        info.ruta,
+      );
+    } catch (error) {
+      const detalleCrudo = error instanceof Error ? error.message : String(error);
+      falloPrep = {
+        comando: opciones.config.preparacion.join(" && "),
+        codigoSalida: null,
+        detalle: sanitizarSalidaPersistida(detalleCrudo),
+      };
+    }
     if (falloPrep) {
       await this.deps.store.agregar(runId, {
         tipo: "ejecucion_fallida",
@@ -395,13 +423,13 @@ export class MotorFlujo {
         payload: { motivo: "abortada por la persona" },
       });
     }
-    await limpiarWorktree(this.deps, dirBatuta, runId);
+    const limpieza = await limpiarWorktree(this.deps, dirBatuta, runId);
     await this.deps.notificador.notificar({
       tipo: "fallo",
       runId,
       mensaje: `Ejecución ${runId} abortada`,
     });
-    return { resultado: "abortada", runId };
+    return { resultado: "abortada", runId, limpieza };
   }
 
   /** Registra la respuesta a NEEDS_INPUT y reanuda incluyéndola en el prompt. */

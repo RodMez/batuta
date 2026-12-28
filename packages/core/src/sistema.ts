@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import {
   appendFile,
+  lstat,
   mkdir,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   writeFile,
@@ -38,6 +40,10 @@ export interface SistemaArchivos {
   renombrar(origen: string, destino: string): Promise<void>;
   listarDir(ruta: string): Promise<string[]>;
   borrar(ruta: string): Promise<void>;
+  /** Devuelve true si `ruta` es un enlace simbólico o junction; false si no existe. */
+  esEnlaceSimbolico(ruta: string): Promise<boolean>;
+  /** Resuelve la ruta canónica real siguiendo enlaces simbólicos. */
+  rutaReal(ruta: string): Promise<string>;
 }
 
 /** Implementación real sobre `node:fs/promises` (Windows y Linux). */
@@ -67,6 +73,18 @@ export const sistemaArchivosNode: SistemaArchivos = {
   },
   borrar: (ruta: string): Promise<void> => {
     return rm(ruta).then((): void => undefined);
+  },
+  esEnlaceSimbolico: async (ruta: string): Promise<boolean> => {
+    try {
+      const info = await lstat(ruta);
+      return info.isSymbolicLink();
+    } catch (error) {
+      if (esNoEncontrado(error)) return false;
+      throw error;
+    }
+  },
+  rutaReal: (ruta: string): Promise<string> => {
+    return realpath(ruta);
   },
 };
 

@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { CLI_VERSION, createProgram } from "../src/index.js";
 import {
+  CODIGO_ESTADO_CORRUPTO,
+  CODIGO_INTERNO,
   CODIGO_PAUSA_APROBACION,
   CODIGO_PAUSA_CUOTA,
   CODIGO_PAUSA_ENTRADA,
+  CODIGO_USO,
+  ErrorUsoCLI,
+  clasificarCodigoError,
   presentarResultado,
 } from "../src/salida.js";
 
@@ -43,5 +48,34 @@ describe("@batuta/cli", () => {
     for (const codigo of [CODIGO_PAUSA_APROBACION, CODIGO_PAUSA_ENTRADA, CODIGO_PAUSA_CUOTA]) {
       expect([0, 10, 11, 12]).toContain(codigo);
     }
+  });
+
+  it("WP-15 (C-20): clasifica errores en uso (2), estado corrupto (3) e interno (4)", () => {
+    expect(clasificarCodigoError(new ErrorUsoCLI("arg malo"))).toBe(CODIGO_USO);
+    expect(clasificarCodigoError(new Error("Falta --plan <plan.json>."))).toBe(2);
+    expect(clasificarCodigoError(new SyntaxError("Unexpected token"))).toBe(CODIGO_ESTADO_CORRUPTO);
+    expect(
+      clasificarCodigoError(new Error("Transición imposible: plan_creado no puede seguir a INTAKE")),
+    ).toBe(3);
+    expect(clasificarCodigoError(new Error("fallo inesperado del motor"))).toBe(CODIGO_INTERNO);
+    expect(clasificarCodigoError(new Error("fallo inesperado del motor"))).toBe(4);
+  });
+
+  it("WP-16b (C-21): presentarResultado reporta limpieza parcial al abortar", () => {
+    const res = presentarResultado(
+      {
+        resultado: "abortada",
+        runId: "RUN-1",
+        limpieza: {
+          worktreeEliminado: false,
+          ramaEliminada: true,
+          errores: ["permiso denegado"],
+        },
+      },
+      ".batuta",
+    );
+    expect(res.codigo).toBe(0);
+    expect(res.texto).toMatch(/limpieza parcial/i);
+    expect(res.texto).toContain("permiso denegado");
   });
 });

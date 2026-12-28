@@ -9,6 +9,63 @@ export const CODIGO_PAUSA_ENTRADA = 11;
 export const CODIGO_PAUSA_CUOTA = 12;
 export const CODIGO_FALLIDA = 1;
 export const CODIGO_USO = 2;
+export const CODIGO_ESTADO_CORRUPTO = 3;
+export const CODIGO_INTERNO = 4;
+
+/** Error explícito de mal uso de argumentos o precondiciones de CLI (código 2). */
+export class ErrorUsoCLI extends Error {
+  constructor(mensaje: string) {
+    super(mensaje);
+    this.name = "ErrorUsoCLI";
+  }
+}
+
+const PATRONES_CORRUPTO: readonly RegExp[] = [
+  /Transición imposible/i,
+  /Registro (inválido|vacío)/i,
+  /Evento inválido/i,
+  /Línea de evento inválida/i,
+  /payload inválido/i,
+  /Configuración inválida/i,
+  /Estado inválido/i,
+  /Checkpoint inválido/i,
+  /Bloqueo inválido/i,
+  /no coincide con la ejecución/i,
+  /corrupto/i,
+];
+
+const PATRONES_USO: readonly RegExp[] = [
+  /^Falta\b/i,
+  /^Argumentos ambiguos/i,
+  /^Puerta inválida/i,
+  /^No se puede leer/i,
+  /^El brief .* está vacío/i,
+  /^Ejecución desconocida/i,
+  /^No hay puerta/i,
+  /^No hay espera de entrada/i,
+  /^Plan inválido/i,
+  /requiere confirmación/i,
+  /no soportado/i,
+];
+
+/**
+ * Clasifica un error en código de salida CLI (WP-15 / C-20 / ADR 027):
+ * - 2: mal uso o precondición del usuario
+ * - 3: estado, registro o configuración corruptos
+ * - 4: fallo interno inesperado
+ */
+export function clasificarCodigoError(error: unknown): number {
+  if (error instanceof ErrorUsoCLI) return CODIGO_USO;
+  if (error instanceof SyntaxError) return CODIGO_ESTADO_CORRUPTO;
+  const mensaje = error instanceof Error ? error.message : String(error);
+  if (PATRONES_CORRUPTO.some((re) => re.test(mensaje))) {
+    return CODIGO_ESTADO_CORRUPTO;
+  }
+  if (PATRONES_USO.some((re) => re.test(mensaje))) {
+    return CODIGO_USO;
+  }
+  return CODIGO_INTERNO;
+}
 
 /** Resultado textual de un manejador, listo para imprimir. */
 export interface ResultadoCLI {
@@ -79,6 +136,19 @@ export function presentarResultado(
       };
     }
     case "abortada": {
+      const limpieza = resultado.limpieza;
+      const incompleta =
+        limpieza !== undefined &&
+        (!limpieza.worktreeEliminado ||
+          !limpieza.ramaEliminada ||
+          limpieza.errores.length > 0);
+      if (incompleta && limpieza) {
+        const lineas = [
+          `Abortada (limpieza parcial): ${resultado.runId} (worktree=${limpieza.worktreeEliminado ? "eliminado" : "pendiente"}, rama=${limpieza.ramaEliminada ? "eliminada" : "pendiente"}).`,
+          ...limpieza.errores.map((e) => `  - ${e}`),
+        ];
+        return { texto: lineas.join("\n"), codigo: CODIGO_TERMINADA };
+      }
       return {
         texto: `Abortada y limpia: ${resultado.runId} (worktree y rama eliminados).`,
         codigo: CODIGO_TERMINADA,

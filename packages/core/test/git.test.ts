@@ -835,4 +835,27 @@ describe("ModuloGitReal", () => {
       expect(mapa.has("borrado.ts")).toBe(false);
     });
   });
+
+  it("WP-16a (C-21): eliminarWorktree devuelve resultado detallado y borra la rama aunque falte el directorio", { timeout: 60000 }, async () => {
+    const { repoDir, git } = await crearRepoTemporal("wp16-rama");
+    const ejecutor = new EjecutorComandosReal();
+    const info = await git.crearWorktree(repoDir, "run-wp16");
+    await rm(info.ruta, { recursive: true, force: true });
+
+    const res = await git.eliminarWorktree(info.ruta, {
+      rama: info.rama,
+      dirPrincipal: repoDir,
+    });
+    expect(res).toEqual({
+      worktreeEliminado: true,
+      ramaEliminada: true,
+      errores: [],
+    });
+    const branches = await ejecutor.ejecutarArgs(
+      "git",
+      ["branch", "--list", info.rama],
+      { cwd: repoDir },
+    );
+    expect(branches.salidaEstandar.trim()).toBe("");
+  });
 });

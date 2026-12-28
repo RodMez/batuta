@@ -2,7 +2,7 @@ import type { AgentRole } from "./agentContract.js";
 import type { AgentRunner } from "./agentRunner.js";
 import type { BatutaConfig } from "./config.js";
 import type { EjecutorComandos } from "./commandRunner.js";
-import type { ModuloGit } from "./git.js";
+import type { ModuloGit, ResultadoLimpiezaWorktree } from "./git.js";
 import type { Notificador } from "./notificador.js";
 import type { RunStore } from "./runStore.js";
 import type { Reloj, SistemaArchivos } from "./sistema.js";
@@ -34,7 +34,7 @@ export type ResultadoMotor =
   | { resultado: "pausa-cuota"; runId: string; resetTime?: string | null; bucketIds?: string[] }
   | { resultado: "terminada"; runId: string }
   | { resultado: "fallida"; runId: string; motivo: string }
-  | { resultado: "abortada"; runId: string };
+  | { resultado: "abortada"; runId: string; limpieza?: ResultadoLimpiezaWorktree };
 
 /** Opciones para arrancar una ejecución con `brief.md` o con spec y plan escritos a mano. */
 export interface OpcionesIniciar {

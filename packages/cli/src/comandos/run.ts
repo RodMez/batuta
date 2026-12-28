@@ -16,6 +16,7 @@ import {
 import { ejecutarChequeos, formatearChequeos } from "../preflight.js";
 import {
   CODIGO_USO,
+  clasificarCodigoError,
   formatearError,
   presentarResultado,
   type ResultadoCLI,
@@ -57,7 +58,7 @@ export async function ejecutarRun(
   try {
     return await ejecutarRunInterno(args, entorno);
   } catch (error) {
-    return { texto: formatearError(error, args.debug), codigo: CODIGO_USO };
+    return { texto: formatearError(error, args.debug), codigo: clasificarCodigoError(error) };
   }
 }
 

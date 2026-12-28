@@ -150,6 +150,8 @@ describe("AntigravityRunner (Hito 8 - ADR 021)", () => {
       renombrar: async () => undefined,
       listarDir: async () => [],
       borrar: async () => undefined,
+      esEnlaceSimbolico: async () => false,
+      rutaReal: async (ruta: string) => ruta,
     };
     await escribirContextoEnWorktree(
       fsMock,

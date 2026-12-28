@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  AgenteCompletadoPayloadSchema,
+  UsoCostoOpcionalPayloadSchema,
   applyEvent,
   estadoInicial,
   rebuildState,
@@ -205,5 +207,65 @@ describe("reductor puro (CA-3, CA-4)", () => {
       }),
     );
     expect(trasMotor.estado).toBe("IMPLEMENT");
+  });
+
+  it("WP-12a (C-13, C-16): valida tokens opcionales en AgenteCompletado y UsoCostoOpcional", () => {
+    expect(
+      AgenteCompletadoPayloadSchema.parse({ costo_usd: 0.1, modelo: "m" }),
+    ).toEqual({ costo_usd: 0.1, modelo: "m" });
+    expect(
+      AgenteCompletadoPayloadSchema.parse({
+        costo_usd: 0.2,
+        modelo: "m",
+        tokens_entrada: 120,
+        tokens_salida: 30,
+        turnos: 2,
+      }),
+    ).toMatchObject({ tokens_entrada: 120, tokens_salida: 30, turnos: 2 });
+    expect(
+      AgenteCompletadoPayloadSchema.safeParse({
+        costo_usd: 0.1,
+        modelo: "m",
+        tokens_entrada: -1,
+      }).success,
+    ).toBe(false);
+    expect(UsoCostoOpcionalPayloadSchema.parse({})).toEqual({});
+    expect(
+      UsoCostoOpcionalPayloadSchema.parse({ costo_usd: 0.05, modelo: "m-b" }),
+    ).toEqual({ costo_usd: 0.05, modelo: "m-b" });
+  });
+
+  it("WP-12b (C-13): contexto_resumido y entrada_requerida acumulan costo_usd y modelo si están presentes", () => {
+    const base = rebuildState([
+      oportunidad(),
+      evento("spec_creada"),
+      evento("plan_creado"),
+      evento("subtarea_iniciada"),
+    ]);
+    const trasResumen = applyEvent(
+      base,
+      evento("contexto_resumido", {
+        payload: { costo_usd: 0.12, modelo: "m-resumen", continuacion: 1 },
+      }),
+    );
+    expect(trasResumen.presupuesto_acumulado_usd).toBe(0.12);
+    expect(trasResumen.modelo_activo).toBe("m-resumen");
+
+    const trasResumenViejo = applyEvent(
+      trasResumen,
+      evento("contexto_resumido", { payload: { continuacion: 2 } }),
+    );
+    expect(trasResumenViejo.presupuesto_acumulado_usd).toBe(0.12);
+    expect(trasResumenViejo.modelo_activo).toBe("m-resumen");
+
+    const trasEntrada = applyEvent(
+      trasResumenViejo,
+      evento("entrada_requerida", {
+        payload: { pregunta: "?", costo_usd: 0.08, modelo: "m-pregunta" },
+      }),
+    );
+    expect(trasEntrada.estado).toBe("WAITING_INPUT");
+    expect(trasEntrada.presupuesto_acumulado_usd).toBe(0.2);
+    expect(trasEntrada.modelo_activo).toBe("m-pregunta");
   });
 });
