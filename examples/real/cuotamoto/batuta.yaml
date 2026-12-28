@@ -1,0 +1,97 @@
+# Configuración de Batuta para el piloto Hito 9 en CuotaMoto (agy 1.6.3 solo-Gemini, ADR 025).
+# Uso:
+#   node packages/cli/dist/index.js doctor --repo "C:/Users/Jaiver J Rodriguez/Desktop/cuotamoto" --config examples/real/cuotamoto/batuta.yaml
+#   node packages/cli/dist/index.js run examples/real/cuotamoto/brief-03-tests-audit-route.md --repo "C:/Users/Jaiver J Rodriguez/Desktop/cuotamoto" --config examples/real/cuotamoto/batuta.yaml
+version_esquema: 1
+proyecto: "."
+ejecutor: "antigravity"
+
+runner:
+  tipo: "antigravity"
+  bin_path: "agy"
+  timeout_seg: 300
+  umbral_cuota: 0.05
+  sandbox: true
+
+preparacion:
+  - "npm ci --ignore-scripts"
+  - "npx --no-install next typegen"
+
+# Valores sintéticos de prueba documentados en AGENTS.md de CuotaMoto (nunca secretos reales).
+entorno_gates:
+  DATABASE_URL: "file:./data/test.db"
+  ADMIN_PASSWORD: "test-password-12345"
+  AUTH_SECRET: "ci-secret-minimo-32-caracteres-xxxxxx"
+
+alias_modelos:
+  helium-low:
+    modelo: "gemini-helium-low"
+    ventana: 1000000
+  helium-med:
+    modelo: "gemini-helium-medium"
+    ventana: 1000000
+  helium-high:
+    modelo: "gemini-helium-high"
+    ventana: 1000000
+  hydrogen-med:
+    modelo: "gemini-4-hydrogen-medium"
+    ventana: 1000000
+  hydrogen-high:
+    modelo: "gemini-4-hydrogen-high"
+    ventana: 1000000
+
+modelos:
+  scout: "helium-low"
+  resumenes: "helium-low"
+  architect: "hydrogen-high"
+  software-engineer:
+    baja: "helium-med"
+    media: "hydrogen-med"
+    alta: "hydrogen-high"
+  debugger: "hydrogen-high"
+  revisores: "helium-high"
+
+limites:
+  intentos_por_subtarea: 3
+  tokens_por_ejecucion: 500000
+  minutos_por_ejecucion: 45
+  lineas_de_diff_max: 600
+  usd_por_agente: 2
+  pasos_por_agente: 15
+  timeout_comando_seg: 120
+  preguntas_bloqueantes: 3
+  continuaciones_por_subtarea: 2
+  timeout_preparacion_seg: 600
+
+aprobaciones:
+  H0_inicio: true
+  H1_spec: true
+  H2_plan: true
+  H3_merge: true
+
+gates:
+  - nombre: lint
+    comando: "npm run lint"
+    timeout_seg: 90
+  - nombre: tipos
+    comando: "npm run typecheck"
+    timeout_seg: 90
+  - nombre: cobertura
+    comando: "npm run test:coverage"
+    timeout_seg: 180
+  - nombre: build
+    comando: "npm run build"
+    timeout_seg: 300
+
+rutas_prohibidas:
+  - ".env*"
+  - "Dockerfile"
+  - "docker-compose.yml"
+  - "docker-entrypoint.sh"
+  - "README_COOLIFY.md"
+  - "scripts/backup.mjs"
+  - "scripts/migrate.mjs"
+  - "drizzle/"
+  - ".github/workflows/"
+  - "package-lock.json"
+  - "data/"
