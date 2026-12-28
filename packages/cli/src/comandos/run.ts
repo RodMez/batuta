@@ -158,6 +158,7 @@ async function ejecutarRunInterno(
           directorioRepo: repoDir,
           dirBatuta,
           refBase: args.base,
+          configOrigenPath: configPath,
         }
       : {
           config,
@@ -167,6 +168,7 @@ async function ejecutarRunInterno(
           directorioRepo: repoDir,
           dirBatuta,
           refBase: args.base,
+          configOrigenPath: configPath,
         },
   );
   return presentarResultado(resultado, dirBatuta);

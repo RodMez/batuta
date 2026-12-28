@@ -46,6 +46,8 @@ export interface OpcionesIniciar {
   directorioRepo: string;
   dirBatuta: string;
   refBase?: string;
+  /** Ruta al `batuta.yaml` origen para recuperar en memoria valores redactados de `entorno_gates`. */
+  configOrigenPath?: string;
 }
 
 /** Progreso persistido del motor (`motor.json` en la carpeta de la ejecución). */
@@ -91,6 +93,8 @@ export interface ProgresoMotor {
     retomarEn?: import("./state.js").RunStatus;
   };
   pausaCuota?: { resetTime?: string | null; bucketIds?: string[]; modelo?: string; retomarEn?: import("./state.js").RunStatus };
+  /** Referencia al `batuta.yaml` origen y su SHA-256 si `entorno_gates` contenía literales redactados. */
+  configOrigen?: { ruta: string; hash: string };
   worktree: {
     ruta: string;
     rama: string;
