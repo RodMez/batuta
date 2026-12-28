@@ -57,6 +57,14 @@ export {
 } from "./config.js";
 export type { BatutaConfig, Gate, GateFase } from "./config.js";
 export {
+  MARCADOR_ENTORNO_REDACTADO,
+  esReferenciaEntorno,
+  redactarEntornoGates,
+  resolverEntornoGates,
+  sanitizarConfigPersistida,
+  tieneValoresRedactados,
+} from "./entornoGates.js";
+export {
   CheckpointSchema,
   indiceDeCheckpoint,
   nombreCheckpoint,
