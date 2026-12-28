@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { BatutaConfig } from "./config.js";
+import { sinGatesDeSubtarea, type BatutaConfig } from "./config.js";
 import { parsePlan } from "./plan.js";
 import { dirRun } from "./runStore.js";
 import { sanitizarSalidaPersistida } from "./salidaSegura.js";
@@ -189,6 +189,17 @@ export class MotorFlujo {
         mensaje: progreso.motivoFallo,
       });
       return { resultado: "fallida", runId, motivo: progreso.motivoFallo };
+    }
+
+    if (sinGatesDeSubtarea(opciones.config.gates)) {
+      await this.deps.store.agregar(runId, {
+        tipo: "advertencia",
+        payload: {
+          aviso: "sin_gates_subtarea",
+          mensaje:
+            "Ningún gate está configurado para fase 'subtarea' o 'ambas': los gates solo se ejecutarán al final antes de H3.",
+        },
+      });
     }
 
     return this.continuarCon(dirBatuta, runId);

@@ -9,7 +9,7 @@ import type { AgentInput } from "./agentContract.js";
 import type { AgentCallContext } from "./agentRunner.js";
 import { calcularCostoEstimado } from "./agentRunner.js";
 import type { BatutaConfig } from "./config.js";
-import { resolverTipoRunner } from "./config.js";
+import { resolverTipoRunner, seleccionarGatesPorFase } from "./config.js";
 import type { CambioArchivo } from "./diffPolicy.js";
 import { evaluarDiff, normalizarRutaDiff } from "./diffPolicy.js";
 import type { ResultadoGate } from "./gatesRunner.js";
@@ -681,124 +681,127 @@ export async function evaluarExito(
     },
   });
 
-  const informe = await ejecutarGates(config.gates, progreso.worktree.ruta, {
-    ejecutor: deps.ejecutor,
-    entornoExtra: config.entorno_gates,
-  });
-  const carpetaInformes = dirInformes(dirBatuta, runId);
-  await deps.fs.crearDir(carpetaInformes);
-  const nombreInforme = `gates-${sanitizarTaskIdParaArchivo(subtarea.id)}-intento-${sub.intentos + 1}.json`;
-  await deps.fs.escribirArchivo(
-    resolverDentro(carpetaInformes, nombreInforme),
-    JSON.stringify(informe, null, 2),
-  );
-  for (const gate of informe.gates) {
-    await deps.store.agregar(runId, {
-      tipo: "gate_ejecutado",
-      paso: subtarea.id,
-      payload: crearPayloadGate(gate) as unknown as Record<string, unknown>,
+  const gatesSubtarea = seleccionarGatesPorFase(config.gates, "subtarea");
+  if (gatesSubtarea.length > 0) {
+    const informe = await ejecutarGates(gatesSubtarea, progreso.worktree.ruta, {
+      ejecutor: deps.ejecutor,
+      entornoExtra: config.entorno_gates,
     });
-  }
-  const fallido = informe.gates.find((g: ResultadoGate) => g.resultado === "falla");
-  if (fallido) {
-    sub.gatesFallidos.push(fallido.nombre);
-    const idx = progreso.gatesFallidosGlobal.indexOf(fallido.nombre);
-    if (idx === -1) progreso.gatesFallidosGlobal.push(fallido.nombre);
-    await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
-    const fallo: FalloEvaluacion = { tipo: "gate", gate: fallido };
-    // En fallo de gates se conserva el worktree para corrección incremental.
-    return registrarFalloIntento(
-      deps,
-      dirBatuta,
-      runId,
-      config,
-      progreso,
-      sub,
-      fallo,
-      false,
-      { modelo, costoUsd, yaEnVerify: true },
+    const carpetaInformes = dirInformes(dirBatuta, runId);
+    await deps.fs.crearDir(carpetaInformes);
+    const nombreInforme = `gates-${sanitizarTaskIdParaArchivo(subtarea.id)}-intento-${sub.intentos + 1}.json`;
+    await deps.fs.escribirArchivo(
+      resolverDentro(carpetaInformes, nombreInforme),
+      JSON.stringify(informe, null, 2),
     );
-  }
+    for (const gate of informe.gates) {
+      await deps.store.agregar(runId, {
+        tipo: "gate_ejecutado",
+        paso: subtarea.id,
+        payload: crearPayloadGate(gate) as unknown as Record<string, unknown>,
+      });
+    }
+    const fallido = informe.gates.find((g: ResultadoGate) => g.resultado === "falla");
+    if (fallido) {
+      sub.gatesFallidos.push(fallido.nombre);
+      const idx = progreso.gatesFallidosGlobal.indexOf(fallido.nombre);
+      if (idx === -1) progreso.gatesFallidosGlobal.push(fallido.nombre);
+      await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+      const fallo: FalloEvaluacion = { tipo: "gate", gate: fallido };
+      // En fallo de gates se conserva el worktree para corrección incremental.
+      return registrarFalloIntento(
+        deps,
+        dirBatuta,
+        runId,
+        config,
+        progreso,
+        sub,
+        fallo,
+        false,
+        { modelo, costoUsd, yaEnVerify: true },
+      );
+    }
 
-  // Revalidar el diff tras ejecutar los gates (WP-09 / C-08 / ADR 024).
-  let cambiosPostGates: CambioArchivo[];
-  try {
-    cambiosPostGates = await deps.git.listarCambios(
-      progreso.worktree.ruta,
-      { commitBase: progreso.worktree.ultimoCommit },
-    );
-  } catch (error) {
-    const detalle = error instanceof Error ? error.message : String(error);
-    return fallarEjecucion(
-      deps,
-      dirBatuta,
-      runId,
-      progreso,
-      `Error de Git al revalidar cambios tras gates: ${detalle}`,
-    );
-  }
-  const cambiosRealesPost = cambiosPostGates.filter((c) => {
-    const norm = normalizarRutaDiff(c.ruta);
-    return norm !== ".batuta/contexto" && !norm.startsWith(".batuta/contexto/");
-  });
-  if (cambiosRealesPost.length === 0) {
-    const fallo: FalloEvaluacion = {
-      tipo: "agente",
-      motivo: "sin_cambios",
-      detalle: "Tras ejecutar los gates no quedan cambios en el worktree",
-    };
-    return registrarFalloIntento(
-      deps,
-      dirBatuta,
-      runId,
-      config,
-      progreso,
-      sub,
-      fallo,
-      true,
-      { modelo, costoUsd, yaEnVerify: true },
-    );
-  }
-  const violacionesPost = evaluarDiff(cambiosPostGates, politicaDiff);
-  if (violacionesPost.length > 0) {
+    // Revalidar el diff tras ejecutar los gates (WP-09 / C-08 / ADR 024).
+    let cambiosPostGates: CambioArchivo[];
+    try {
+      cambiosPostGates = await deps.git.listarCambios(
+        progreso.worktree.ruta,
+        { commitBase: progreso.worktree.ultimoCommit },
+      );
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : String(error);
+      return fallarEjecucion(
+        deps,
+        dirBatuta,
+        runId,
+        progreso,
+        `Error de Git al revalidar cambios tras gates: ${detalle}`,
+      );
+    }
+    const cambiosRealesPost = cambiosPostGates.filter((c) => {
+      const norm = normalizarRutaDiff(c.ruta);
+      return norm !== ".batuta/contexto" && !norm.startsWith(".batuta/contexto/");
+    });
+    if (cambiosRealesPost.length === 0) {
+      const fallo: FalloEvaluacion = {
+        tipo: "agente",
+        motivo: "sin_cambios",
+        detalle: "Tras ejecutar los gates no quedan cambios en el worktree",
+      };
+      return registrarFalloIntento(
+        deps,
+        dirBatuta,
+        runId,
+        config,
+        progreso,
+        sub,
+        fallo,
+        true,
+        { modelo, costoUsd, yaEnVerify: true },
+      );
+    }
+    const violacionesPost = evaluarDiff(cambiosPostGates, politicaDiff);
+    if (violacionesPost.length > 0) {
+      await deps.store.agregar(runId, {
+        tipo: "gate_ejecutado",
+        paso: subtarea.id,
+        payload: {
+          nombre: "politica-diff-post-gates",
+          comando: "politica-diff-post-gates",
+          resultado: "falla",
+          codigo_salida: null,
+          duracion_ms: 0,
+          timeout_vencido: false,
+          violaciones: violacionesPost.map((v) => v.mensaje),
+        },
+      });
+      const fallo: FalloEvaluacion = { tipo: "diff", violaciones: violacionesPost };
+      return registrarFalloIntento(
+        deps,
+        dirBatuta,
+        runId,
+        config,
+        progreso,
+        sub,
+        fallo,
+        true,
+        { modelo, costoUsd, yaEnVerify: true },
+      );
+    }
     await deps.store.agregar(runId, {
       tipo: "gate_ejecutado",
       paso: subtarea.id,
       payload: {
         nombre: "politica-diff-post-gates",
         comando: "politica-diff-post-gates",
-        resultado: "falla",
-        codigo_salida: null,
+        resultado: "pasa",
+        codigo_salida: 0,
         duracion_ms: 0,
         timeout_vencido: false,
-        violaciones: violacionesPost.map((v) => v.mensaje),
       },
     });
-    const fallo: FalloEvaluacion = { tipo: "diff", violaciones: violacionesPost };
-    return registrarFalloIntento(
-      deps,
-      dirBatuta,
-      runId,
-      config,
-      progreso,
-      sub,
-      fallo,
-      true,
-      { modelo, costoUsd, yaEnVerify: true },
-    );
   }
-  await deps.store.agregar(runId, {
-    tipo: "gate_ejecutado",
-    paso: subtarea.id,
-    payload: {
-      nombre: "politica-diff-post-gates",
-      comando: "politica-diff-post-gates",
-      resultado: "pasa",
-      codigo_salida: 0,
-      duracion_ms: 0,
-      timeout_vencido: false,
-    },
-  });
 
   const mensaje = `feat(${subtarea.id}): ${subtarea.titulo}`;
   const resCommit = await deps.git.confirmarSubtarea(
