@@ -377,4 +377,35 @@ describe("almacén de ejecución (CA-1, CA-3, CA-5, CA-6)", () => {
     expect(crudo).not.toContain(secreto);
     expect(crudo).toContain("[REDACTADO]");
   });
+
+  it("WP-19 (C-30): caché de estado en RunStore invalida si events.jsonl cambia externamente", async () => {
+    const { fs, reloj, store } = nuevoStore();
+    const runId = await store.iniciarEjecucion();
+    reloj.avanzar();
+    await store.agregar(runId, { tipo: "spec_creada" });
+    expect((await store.estado(runId)).estado).toBe("SPEC");
+
+    // Mutación externa de igual longitud (cambia spec_creada -> plan_creado en el archivo)
+    const ruta = rutaEventos(BATUTA, runId);
+    const original = fs.verArchivo(ruta)!;
+    expect(original).toContain("spec_creada");
+    // Reemplazo con idéntica longitud pero evento inválido en el flujo (SPEC -> plan_creado no, INTAKE -> plan_creado falla)
+    const mutado = original.replace("spec_creada", "plan_creado");
+    expect(mutado.length).toBe(original.length);
+    await fs.escribirArchivo(ruta, mutado);
+
+    await expect(store.estado(runId)).rejects.toThrow(/Transición imposible/);
+
+    // Restaurar archivo válido y verificar incremento sobre caché tras agregar
+    await fs.escribirArchivo(ruta, original);
+    expect((await store.estado(runId)).estado).toBe("SPEC");
+    reloj.avanzar();
+    await store.agregar(runId, { tipo: "plan_creado" });
+    expect((await store.estado(runId)).estado).toBe("PLAN");
+
+    // Si alguien encoge el archivo externamente, la caché se reconstruye desde cero
+    const soloInicio = `${original.split("\n")[0]!}\n`;
+    await fs.escribirArchivo(ruta, soloInicio);
+    expect((await store.estado(runId)).estado).toBe("INTAKE");
+  });
 });

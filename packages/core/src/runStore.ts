@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { pid } from "node:process";
@@ -253,12 +254,25 @@ async function conBloqueo<T>(
   }
 }
 
+function hashTexto(texto: string): string {
+  return createHash("sha256").update(texto, "utf8").digest("hex");
+}
+
+interface EntradaCacheEstado {
+  longitud: number;
+  hashPrefijo: string;
+  numEventos: number;
+  estado: RunState;
+}
+
 /**
  * Almacén de una ejecución sobre `<dirBatuta>/runs/<run_id>/` con
  * `events.jsonl`, `state.json`, `checkpoints/` y `logs/`. Recibe el sistema
  * de archivos y el reloj inyectados; por defecto usa los del sistema.
  */
 export class RunStore {
+  private readonly cacheEstado = new Map<string, EntradaCacheEstado>();
+
   constructor(
     private readonly dirBatuta: string,
     private readonly fs: SistemaArchivos = sistemaArchivosNode,
@@ -266,6 +280,80 @@ export class RunStore {
     private readonly comprobarProceso: (pid: number) => boolean = existeProceso,
     private readonly equipo: string = hostname(),
   ) {}
+
+  /**
+   * Resuelve el estado y número de eventos desde `events.jsonl` aprovechando
+   * una caché en memoria validada por longitud y SHA-256 del prefijo (WP-19).
+   * Si el registro cambió o se encogió externamente, reconstruye desde cero.
+   */
+  private resolverEstadoRegistro(
+    runId: string,
+    texto: string,
+  ): { estado: RunState; numEventos: number; truncado: boolean } {
+    const completo = texto === "" || texto.endsWith("\n");
+    const prefijo = completo ? texto : prefijoCompleto(texto);
+    const truncado = !completo;
+
+    const cache = this.cacheEstado.get(runId);
+    if (cache && cache.numEventos > 0) {
+      if (
+        prefijo.length === cache.longitud &&
+        hashTexto(prefijo) === cache.hashPrefijo
+      ) {
+        return { estado: cache.estado, numEventos: cache.numEventos, truncado };
+      }
+      if (
+        prefijo.length > cache.longitud &&
+        hashTexto(prefijo.slice(0, cache.longitud)) === cache.hashPrefijo
+      ) {
+        try {
+          const sufijo = prefijo.slice(cache.longitud);
+          const lecturaSufijo = leerTextoRegistro(sufijo);
+          let estado = cache.estado;
+          for (const evento of lecturaSufijo.eventos) {
+            estado = applyEvent(estado, evento);
+          }
+          const numEventos = cache.numEventos + lecturaSufijo.eventos.length;
+          this.cacheEstado.set(runId, {
+            longitud: prefijo.length,
+            hashPrefijo: hashTexto(prefijo),
+            numEventos,
+            estado,
+          });
+          return { estado, numEventos, truncado };
+        } catch (error) {
+          // Si falló el sufijo por línea inválida, re-validar desde cero para
+          // reportar el número de línea global exacto; en transición imposible
+          // invalida la caché y relanza.
+          this.cacheEstado.delete(runId);
+          if (error instanceof Error && /línea \d+/.test(error.message)) {
+            const lecturaCompleta = leerTextoRegistro(texto);
+            const estadoCompleto = rebuildState(lecturaCompleta.eventos);
+            return {
+              estado: estadoCompleto,
+              numEventos: lecturaCompleta.eventos.length,
+              truncado: lecturaCompleta.truncado,
+            };
+          }
+          throw error;
+        }
+      }
+    }
+
+    const lectura = leerTextoRegistro(texto);
+    const estado = rebuildState(lectura.eventos);
+    if (lectura.eventos.length > 0 && !lectura.truncado) {
+      this.cacheEstado.set(runId, {
+        longitud: prefijo.length,
+        hashPrefijo: hashTexto(prefijo),
+        numEventos: lectura.eventos.length,
+        estado,
+      });
+    } else {
+      this.cacheEstado.delete(runId);
+    }
+    return { estado, numEventos: lectura.eventos.length, truncado: lectura.truncado };
+  }
 
   private conBloqueoRun<T>(
     runId: string,
@@ -307,9 +395,10 @@ export class RunStore {
       tipo: "ejecucion_iniciada",
       payload: {},
     });
+    const lineaPrimero = `${serializeEvent(primero)}\n`;
     await this.fs.agregarArchivo(
       rutaEventos(this.dirBatuta, runId),
-      `${serializeEvent(primero)}\n`,
+      lineaPrimero,
     );
     const estado: RunState = { ...estadoInicial(runId), actualizada_en: ahora };
     await escrituraAtomica(
@@ -317,6 +406,12 @@ export class RunStore {
       rutaEstado(this.dirBatuta, runId),
       JSON.stringify(estado),
     );
+    this.cacheEstado.set(runId, {
+      longitud: lineaPrimero.length,
+      hashPrefijo: hashTexto(lineaPrimero),
+      numEventos: 1,
+      estado,
+    });
     return runId;
   }
 
@@ -340,12 +435,15 @@ export class RunStore {
         }
         throw error;
       }
-      const lectura = leerTextoRegistro(texto);
-      if (lectura.truncado) {
+      const resuelto = this.resolverEstadoRegistro(runId, texto);
+      if (resuelto.truncado) {
         throw new Error(
           `events.jsonl de ${runId} termina en una línea cortada: ejecuta restaurar antes de continuar`,
         );
       }
+      let textoActual = texto;
+      let estadoBase = resuelto.estado;
+      let numEventos = resuelto.numEventos;
       if (recuperado) {
         try {
           await this.fs.agregarArchivo(
@@ -357,7 +455,7 @@ export class RunStore {
         }
         const reanudacion = parseEvent({
           version_esquema: 1,
-          id: idEvento(lectura.eventos.length + 1),
+          id: idEvento(numEventos + 1),
           run_id: runId,
           ts: this.reloj.ahoraIso(),
           tipo: "ejecucion_reanudada",
@@ -366,12 +464,21 @@ export class RunStore {
             bloqueo_obsoleto_recuperado: recuperado,
           },
         });
-        await this.fs.agregarArchivo(ruta, `${serializeEvent(reanudacion)}\n`);
-        lectura.eventos.push(reanudacion);
+        const lineaReanudacion = `${serializeEvent(reanudacion)}\n`;
+        estadoBase = applyEvent(estadoBase, reanudacion);
+        await this.fs.agregarArchivo(ruta, lineaReanudacion);
+        textoActual += lineaReanudacion;
+        numEventos += 1;
+        this.cacheEstado.set(runId, {
+          longitud: textoActual.length,
+          hashPrefijo: hashTexto(textoActual),
+          numEventos,
+          estado: estadoBase,
+        });
       }
       const evento = parseEvent({
         version_esquema: 1,
-        id: idEvento(lectura.eventos.length + 1),
+        id: idEvento(numEventos + 1),
         run_id: runId,
         ts: this.reloj.ahoraIso(),
         paso: nuevo.paso,
@@ -380,13 +487,21 @@ export class RunStore {
         parent_id: nuevo.parent_id,
         tipo: nuevo.tipo,
       });
-      const estado = applyEvent(rebuildState(lectura.eventos), evento);
-      await this.fs.agregarArchivo(ruta, `${serializeEvent(evento)}\n`);
+      const estado = applyEvent(estadoBase, evento);
+      const lineaEvento = `${serializeEvent(evento)}\n`;
+      await this.fs.agregarArchivo(ruta, lineaEvento);
       await escrituraAtomica(
         this.fs,
         rutaEstado(this.dirBatuta, runId),
         JSON.stringify(estado),
       );
+      textoActual += lineaEvento;
+      this.cacheEstado.set(runId, {
+        longitud: textoActual.length,
+        hashPrefijo: hashTexto(textoActual),
+        numEventos: numEventos + 1,
+        estado,
+      });
       return evento;
     });
   }
@@ -402,13 +517,23 @@ export class RunStore {
    * registro y se sobrescribe.
    */
   async estado(runId: string): Promise<RunState> {
-    const lectura = await this.leer(runId);
-    if (lectura.truncado) {
+    let texto: string;
+    try {
+      texto = await this.fs.leerArchivo(rutaEventos(this.dirBatuta, runId));
+    } catch (error) {
+      if (esNoEncontrado(error)) {
+        texto = "";
+      } else {
+        throw error;
+      }
+    }
+    const resuelto = this.resolverEstadoRegistro(runId, texto);
+    if (resuelto.truncado) {
       throw new Error(
         `events.jsonl de ${runId} termina en una línea cortada: ejecuta restaurar antes de leer el estado`,
       );
     }
-    const reconstruido = rebuildState(lectura.eventos);
+    const reconstruido = resuelto.estado;
     const ruta = rutaEstado(this.dirBatuta, runId);
     let guardado: string;
     try {
@@ -441,8 +566,18 @@ export class RunStore {
     commit: string | null,
   ): Promise<Checkpoint> {
     return this.conBloqueoRun(runId, async () => {
-      const lectura = await this.leer(runId);
-      if (lectura.truncado) {
+      let texto: string;
+      try {
+        texto = await this.fs.leerArchivo(rutaEventos(this.dirBatuta, runId));
+      } catch (error) {
+        if (esNoEncontrado(error)) {
+          texto = "";
+        } else {
+          throw error;
+        }
+      }
+      const resuelto = this.resolverEstadoRegistro(runId, texto);
+      if (resuelto.truncado) {
         throw new Error(
           `events.jsonl de ${runId} termina en una línea cortada: ejecuta restaurar antes de guardar el checkpoint`,
         );
@@ -450,8 +585,8 @@ export class RunStore {
       const punto: Checkpoint = {
         version_esquema: 1,
         run_id: runId,
-        ultimo_evento: lectura.eventos.length,
-        estado: rebuildState(lectura.eventos),
+        ultimo_evento: resuelto.numEventos,
+        estado: resuelto.estado,
         commit,
       };
       await escrituraAtomica(
@@ -496,6 +631,7 @@ export class RunStore {
         }
       }
       const lectura = leerTextoRegistro(texto);
+      this.cacheEstado.delete(runId);
       if (lectura.truncado) {
         await this.fs.escribirArchivo(ruta, prefijoCompleto(texto));
       }
