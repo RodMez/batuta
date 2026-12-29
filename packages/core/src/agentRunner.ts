@@ -678,6 +678,55 @@ export class ClaudeCodeRunner implements AgentRunner {
       };
     }
 
+    const resolverFalloCodigoSalida = async (
+      resCmd: Awaited<ReturnType<typeof ejecutarIntento>>,
+      etiqueta: string,
+      usoPrevio: UsoAgente | null,
+    ): Promise<AgentRunResult> => {
+      const parcial = parsearSalidaClaudeCode(
+        resCmd.salidaEstandar,
+        tipoEsquema,
+      );
+      const motivo: MotivoFalloAgente =
+        !parcial.exito &&
+        parcial.motivoFallo !== null &&
+        parcial.motivoFallo !== "salida_invalida"
+          ? parcial.motivoFallo
+          : "error_proceso";
+      const usoIntento: UsoAgente = {
+        tokensEntrada:
+          parcial.uso.tokensEntrada > 0
+            ? parcial.uso.tokensEntrada
+            : tokensEntradaStreaming,
+        tokensSalida:
+          parcial.uso.tokensSalida > 0
+            ? parcial.uso.tokensSalida
+            : tokensSalidaStreaming,
+        turnos: Math.max(parcial.uso.turnos ?? 0, turnosStreaming),
+      };
+      const usoTotal = usoPrevio ? sumarUso(usoPrevio, usoIntento) : usoIntento;
+      await this.guardarLog(
+        rutaLog,
+        `[${etiqueta}] Código de salida ${String(resCmd.codigoSalida)}. Motivo: ${motivo}.\n--- STDOUT ---\n${resCmd.salidaEstandar}\n--- STDERR ---\n${resCmd.salidaError}`,
+      );
+      return {
+        exito: false,
+        output: null,
+        motivoFallo: motivo,
+        uso: usoTotal,
+        costoEstimado: this.calcularCosto(usoTotal, contexto),
+        modeloEfectivo: contexto.modelo,
+        duracionMs: Date.now() - inicio,
+        rutaLog,
+        reintentos,
+      };
+    };
+
+    // Comprobar si el proceso salió con código distinto de cero antes de aceptar éxito
+    if (resultadoCmd.codigoSalida !== 0) {
+      return resolverFalloCodigoSalida(resultadoCmd, "ERROR PROCESO", null);
+    }
+
     let interpretacion = parsearSalidaClaudeCode(
       resultadoCmd.salidaEstandar,
       tipoEsquema,
@@ -740,6 +789,14 @@ export class ClaudeCodeRunner implements AgentRunner {
           rutaLog,
           reintentos,
         };
+      }
+
+      if (resultadoCmd.codigoSalida !== 0) {
+        return resolverFalloCodigoSalida(
+          resultadoCmd,
+          "ERROR PROCESO EN REINTENTO",
+          usoPrimerIntento,
+        );
       }
 
       interpretacion = parsearSalidaClaudeCode(

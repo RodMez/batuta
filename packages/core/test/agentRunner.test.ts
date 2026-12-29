@@ -919,4 +919,94 @@ describe("cargarPlantillaPrompt", () => {
     expect(resTurnos.uso).toEqual({ tokensEntrada: 1100, tokensSalida: 200, turnos: 3 });
     if (existsSync(resTurnos.rutaLog)) await rm(resTurnos.rutaLog, { force: true });
   });
+
+  it("WP-21a (C-27): no parsea como éxito cuando codigoSalida es distinto de 0 ni gasta reintento", async () => {
+    const salidaExitosa = await readFile(join(FIXTURES_DIR, "exito.json"), "utf8");
+    let intentos = 0;
+    const ejecutorMock: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("no usado");
+      },
+      ejecutarArgs: async () => {
+        intentos++;
+        return {
+          codigoSalida: 1,
+          salidaEstandar: salidaExitosa,
+          salidaError: "fallo al cerrar",
+          duracionMs: 50,
+          timeoutVencido: false,
+        };
+      },
+    };
+    const res = await new ClaudeCodeRunner(ejecutorMock).ejecutar(
+      crearInputPrueba(),
+      crearContextoPrueba(),
+    );
+    expect(intentos).toBe(1);
+    expect(res.reintentos).toBe(0);
+    expect(res.exito).toBe(false);
+    expect(res.output).toBeNull();
+    expect(res.motivoFallo).toBe("error_proceso");
+    if (existsSync(res.rutaLog)) await rm(res.rutaLog, { force: true });
+  });
+
+  it("WP-21a (C-27): preserva error_herramienta si codigoSalida != 0 y stdout reporta api_error", async () => {
+    const salidaError = await readFile(join(FIXTURES_DIR, "error_herramienta.json"), "utf8");
+    const ejecutorMock: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("no usado");
+      },
+      ejecutarArgs: async () => ({
+        codigoSalida: 1,
+        salidaEstandar: salidaError,
+        salidaError: "api error",
+        duracionMs: 50,
+        timeoutVencido: false,
+      }),
+    };
+    const res = await new ClaudeCodeRunner(ejecutorMock).ejecutar(
+      crearInputPrueba(),
+      crearContextoPrueba(),
+    );
+    expect(res.exito).toBe(false);
+    expect(res.output).toBeNull();
+    expect(res.motivoFallo).toBe("error_herramienta");
+    if (existsSync(res.rutaLog)) await rm(res.rutaLog, { force: true });
+  });
+
+  it("WP-21a (C-27): verifica codigoSalida también en el reintento y suma el uso de ambos intentos", async () => {
+    const salidaInvalida = await readFile(join(FIXTURES_DIR, "salida_invalida.json"), "utf8");
+    const salidaExitosa = await readFile(join(FIXTURES_DIR, "exito.json"), "utf8");
+    let intentos = 0;
+    const ejecutorMock: EjecutorComandos = {
+      ejecutar: async () => {
+        throw new Error("no usado");
+      },
+      ejecutarArgs: async () => {
+        intentos++;
+        return {
+          codigoSalida: intentos === 1 ? 0 : 2,
+          salidaEstandar: intentos === 1 ? salidaInvalida : salidaExitosa,
+          salidaError: intentos === 1 ? "" : "exit 2",
+          duracionMs: 50,
+          timeoutVencido: false,
+        };
+      },
+    };
+    const res = await new ClaudeCodeRunner(ejecutorMock).ejecutar(
+      crearInputPrueba(),
+      crearContextoPrueba(),
+    );
+    expect(intentos).toBe(2);
+    expect(res.reintentos).toBe(1);
+    expect(res.exito).toBe(false);
+    expect(res.output).toBeNull();
+    expect(res.motivoFallo).toBe("error_proceso");
+    expect(res.uso).toEqual({
+      tokensEntrada: 2400,
+      tokensSalida: 570,
+      turnos: 5,
+    });
+    if (existsSync(res.rutaLog)) await rm(res.rutaLog, { force: true });
+  });
 });
