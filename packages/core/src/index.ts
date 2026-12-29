@@ -360,6 +360,11 @@ export {
   ejecutarArchitectSpec,
 } from "./motorArchitect.js";
 export {
+  esRutaRelativaSegura,
+  filtrarCambiosReales,
+  huellaCambios,
+} from "./motorSoloLectura.js";
+export {
   decidirRolReintento,
   ejecutarSubtarea,
   evaluarExito,

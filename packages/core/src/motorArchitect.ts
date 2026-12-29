@@ -10,9 +10,10 @@ import {
 import { calcularCostoEstimado } from "./agentRunner.js";
 import { esWorktreeValido } from "./antigravityRunner.js";
 import type { BatutaConfig } from "./config.js";
-import { normalizarRutaDiff, type CambioArchivo } from "./diffPolicy.js";
+import type { CambioArchivo } from "./diffPolicy.js";
 import { resolverDirectorioWorktrees } from "./git.js";
 import { escribirContextoArchitectEnWorktree } from "./motorContexto.js";
+import { filtrarCambiosReales, huellaCambios } from "./motorSoloLectura.js";
 import {
   comprobarLimites,
   emitirAdvertenciaCostos,
@@ -41,26 +42,6 @@ import {
 import { detectarPlanSobreparticionado, parsePlan } from "./plan.js";
 import { dirRun } from "./runStore.js";
 import { seleccionarModelo } from "./seleccionModelo.js";
-
-function filtrarCambiosReales(cambios: readonly CambioArchivo[]): CambioArchivo[] {
-  return cambios.filter((c) => {
-    const norm = normalizarRutaDiff(c.ruta);
-    return norm !== ".batuta/contexto" && !norm.startsWith(".batuta/contexto/");
-  });
-}
-
-function huellaCambios(cambios: readonly CambioArchivo[]): string {
-  return JSON.stringify(
-    cambios
-      .map((c) => ({
-        ruta: normalizarRutaDiff(c.ruta),
-        a: c.lineasAnadidas,
-        e: c.lineasEliminadas,
-        t: c.lineasAnadidasTexto ?? [],
-      }))
-      .sort((x, y) => x.ruta.localeCompare(y.ruta)),
-  );
-}
 
 type MetaUsoArchitect = {
   costoUsd: number;
