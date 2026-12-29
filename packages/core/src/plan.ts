@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { formatZodError } from "./validation.js";
+import { formatZodError, VersionEsquemaSchema } from "./validation.js";
 
 /** Complejidad por subtarea (sección 3.4): la fija el `architect` en el plan. */
 export const TASK_COMPLEXITIES = ["baja", "media", "alta"] as const;
@@ -34,7 +34,7 @@ export const SubtaskSchema = z.strictObject({
  */
 export const PlanSchema = z
   .strictObject({
-    version_esquema: z.number().int().min(1).default(1),
+    version_esquema: VersionEsquemaSchema,
     spec_id: z.string().min(1).optional(),
     subtareas: z.array(SubtaskSchema).min(1),
   })

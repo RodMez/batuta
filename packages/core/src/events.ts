@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AgentRoleSchema } from "./agentContract.js";
-import { formatZodError } from "./validation.js";
+import { formatZodError, VersionEsquemaSchema } from "./validation.js";
 
 /**
  * Tipos de evento del registro (sección 3.1). Cubren el ciclo de vida
@@ -46,7 +46,7 @@ export const EventTypeSchema = z.enum(EVENT_TYPES);
  * pertenece a una subtarea, lo emite un agente o deriva de otro evento.
  */
 export const EventSchema = z.strictObject({
-  version_esquema: z.number().int().min(1).default(1),
+  version_esquema: VersionEsquemaSchema,
   id: z.string().min(1),
   run_id: z.string().min(1),
   ts: z.iso.datetime(),

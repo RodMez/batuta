@@ -14,7 +14,7 @@ import {
   validarSalidaSegunTipo,
 } from "./agentRunner.js";
 import { sistemaArchivosNode, type SistemaArchivos } from "./sistema.js";
-import { formatZodError } from "./validation.js";
+import { formatZodError, VersionEsquemaSchema } from "./validation.js";
 
 /**
  * Una llamada guionada: espera opcional (ms), salida o fallo, uso simulado
@@ -44,7 +44,7 @@ export type GuionLlamada = z.infer<typeof GuionLlamadaSchema>;
  * llamadas. La llamada N del motor consume la entrada N (o `desde` + N).
  */
 export const GuionSimuladoSchema = z.strictObject({
-  version_esquema: z.number().int().min(1).default(1),
+  version_esquema: VersionEsquemaSchema,
   llamadas: z.array(GuionLlamadaSchema).min(1),
 });
 

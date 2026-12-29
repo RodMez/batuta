@@ -164,7 +164,12 @@ export {
   RunStatusSchema,
 } from "./state.js";
 export type { Puerta, RunState, RunStatus } from "./state.js";
-export { formatZodError, stringifyIssuePath } from "./validation.js";
+export {
+  formatZodError,
+  stringifyIssuePath,
+  VERSION_ESQUEMA_SOPORTADA,
+  VersionEsquemaSchema,
+} from "./validation.js";
 export {
   BufferTruncado,
   construirEntornoLimpio,
