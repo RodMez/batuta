@@ -2,7 +2,9 @@ import {
   AgentOutputJsonSchema,
   ArchitectPlanOutputJsonSchema,
   ArchitectSpecOutputJsonSchema,
+  ReviewerOutputJsonSchema,
   type AgentRole,
+  type ReviewerRole,
 } from "./agentContract.js";
 import { cargarPlantillaPrompt } from "./agentRunner.js";
 import type { Subtask } from "./plan.js";
@@ -147,6 +149,65 @@ export function construirPromptCortoArchitectAgy(
     rutas.feedbackRel ? `- Feedback: "${rutas.feedbackRel}"` : "",
     `Restriccion de sandbox: No ejecutes comandos ni modifiques archivos del repositorio.`,
     `Instrucción: ${objetivo}`,
+  ].filter(Boolean);
+  return lineas.join("\n");
+}
+
+export interface RutasContextoRevisorAgy {
+  specRel: string;
+  diffRel: string;
+  archivosRel: string;
+  reglasRepoRel?: string;
+  feedbackRel?: string;
+}
+
+/**
+ * Prompt completo para revisores independientes (runners sin `contextoEnArchivos`).
+ */
+export async function construirPromptRevisor(
+  rol: ReviewerRole,
+  datos: {
+    spec: string;
+    reglasRepo: string;
+    archivosModificados: readonly string[];
+    diff: string;
+    feedback?: string;
+  },
+): Promise<string> {
+  let prompt = await cargarPlantillaPrompt(rol, {
+    spec: datos.spec,
+    reglas_repo: datos.reglasRepo,
+    archivos_modificados:
+      datos.archivosModificados.length > 0
+        ? datos.archivosModificados.map((a) => `- ${a}`).join("\n")
+        : "- (ninguno)",
+    diff: datos.diff.length > 0 ? datos.diff : "(sin diff)",
+    esquema_salida: JSON.stringify(ReviewerOutputJsonSchema),
+  });
+  if (datos.feedback && datos.feedback.trim().length > 0) {
+    prompt += `\n\n## Error de validación anterior\n${datos.feedback}`;
+  }
+  return prompt;
+}
+
+/**
+ * Prompt corto (< 500 caracteres típico) para revisores bajo `agy`,
+ * referenciando archivos relativos POSIX en `.batuta/contexto/`.
+ */
+export function construirPromptCortoRevisorAgy(
+  rol: ReviewerRole,
+  rutas: RutasContextoRevisorAgy,
+): string {
+  const lineas = [
+    `Rol: ${rol} (SOLO LECTURA).`,
+    `Contexto:`,
+    `- Spec: "${rutas.specRel}"`,
+    `- Diff: "${rutas.diffRel}"`,
+    `- Archivos: "${rutas.archivosRel}"`,
+    rutas.reglasRepoRel ? `- Reglas: "${rutas.reglasRepoRel}"` : "",
+    rutas.feedbackRel ? `- Feedback: "${rutas.feedbackRel}"` : "",
+    `Restriccion de sandbox: No ejecutes comandos ni modifiques archivos.`,
+    `Instrucción: Revisa el diff según tu rol y responde solo JSON válido según el esquema.`,
   ].filter(Boolean);
   return lineas.join("\n");
 }

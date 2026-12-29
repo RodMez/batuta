@@ -317,23 +317,29 @@ export {
   construirPromptArchitect,
   construirPromptCortoAgy,
   construirPromptCortoArchitectAgy,
+  construirPromptCortoRevisorAgy,
+  construirPromptRevisor,
   describirSubtarea,
 } from "./motorPrompts.js";
 export type {
   RutasContextoAgy,
   RutasContextoArchitectAgy,
+  RutasContextoRevisorAgy,
 } from "./motorPrompts.js";
 export {
   asegurarExclusionBatuta,
   escribirContextoArchitectEnWorktree,
   escribirContextoEnWorktree,
+  escribirContextoRevisorEnWorktree,
   resolverRutaExcludeGit,
 } from "./motorContexto.js";
 export type {
   ContextoArchitectWorktree,
   ContextoArchivosWorktree,
+  ContextoRevisorWorktree,
   ResultadoContextoArchitect,
   ResultadoContextoArchivos,
+  ResultadoContextoRevisor,
 } from "./motorContexto.js";
 export {
   comprobarLimites,

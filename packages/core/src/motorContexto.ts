@@ -1,5 +1,6 @@
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { EjecutorComandos } from "./commandRunner.js";
+import { ofuscarSecretos } from "./diffPolicy.js";
 import type { SistemaArchivos } from "./sistema.js";
 import type { Subtask } from "./plan.js";
 
@@ -213,6 +214,98 @@ export async function escribirContextoArchitectEnWorktree(
     specRutaRel,
     feedbackRutaRel,
     reglasRepoRutaRel,
+  };
+}
+
+export interface ContextoRevisorWorktree {
+  spec: string;
+  diff: string;
+  archivosModificados: readonly string[];
+  reglasRepo?: string;
+  feedback?: string;
+}
+
+export interface ResultadoContextoRevisor {
+  dirContexto: string;
+  specRutaRel: string;
+  diffRutaRel: string;
+  archivosRutaRel: string;
+  reglasRepoRutaRel?: string;
+  feedbackRutaRel?: string;
+}
+
+/**
+ * Deposita el contexto de solo lectura para revisores en `.batuta/contexto/`,
+ * normalizando `diff.patch` a LF, redactando secretos conocidos y limpiando
+ * artefactos obsoletos de fases anteriores (`brief.md`, `plan.json`, etc.).
+ */
+export async function escribirContextoRevisorEnWorktree(
+  fs: SistemaArchivos,
+  worktreeRuta: string,
+  datos: ContextoRevisorWorktree,
+  ejecutor?: EjecutorComandos,
+): Promise<ResultadoContextoRevisor> {
+  const dirContexto = await asegurarDirectorioContextoSeguro(fs, worktreeRuta);
+
+  const borrarSiExiste = async (nombre: string): Promise<void> => {
+    try {
+      await fs.borrar(join(dirContexto, nombre));
+    } catch {
+      // Tolerar ENOENT.
+    }
+  };
+
+  await borrarSiExiste("brief.md");
+  await borrarSiExiste("plan.json");
+
+  await escribirArchivoSeguro(
+    fs,
+    join(dirContexto, "spec.md"),
+    datos.spec.replace(/\r\n/g, "\n").replace(/\r/g, "\n"),
+  );
+  const diffSano = ofuscarSecretos(
+    datos.diff.replace(/\r\n/g, "\n").replace(/\r/g, "\n"),
+  );
+  await escribirArchivoSeguro(fs, join(dirContexto, "diff.patch"), diffSano);
+  await escribirArchivoSeguro(
+    fs,
+    join(dirContexto, "archivos-modificados.txt"),
+    `${datos.archivosModificados.join("\n")}\n`,
+  );
+
+  let reglasRepoRutaRel: string | undefined;
+  if (datos.reglasRepo && datos.reglasRepo.trim().length > 0) {
+    await escribirArchivoSeguro(
+      fs,
+      join(dirContexto, "AGENTS.md"),
+      `${datos.reglasRepo.replace(/\r\n/g, "\n")}\n`,
+    );
+    reglasRepoRutaRel = ".batuta/contexto/AGENTS.md";
+  } else {
+    await borrarSiExiste("AGENTS.md");
+  }
+
+  let feedbackRutaRel: string | undefined;
+  if (datos.feedback && datos.feedback.trim().length > 0) {
+    await escribirArchivoSeguro(
+      fs,
+      join(dirContexto, "feedback.md"),
+      `## Error de validación previo\n${datos.feedback}\n`,
+    );
+    feedbackRutaRel = ".batuta/contexto/feedback.md";
+  } else {
+    await borrarSiExiste("feedback.md");
+  }
+
+  await asegurarExclusionBatuta(fs, worktreeRuta, ejecutor);
+
+  return {
+    dirContexto,
+    specRutaRel: ".batuta/contexto/spec.md",
+    diffRutaRel: ".batuta/contexto/diff.patch",
+    archivosRutaRel: ".batuta/contexto/archivos-modificados.txt",
+    reglasRepoRutaRel,
+    feedbackRutaRel,
   };
 }
 
