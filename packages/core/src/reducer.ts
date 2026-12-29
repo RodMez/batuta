@@ -309,7 +309,7 @@ export function applyEvent(estado: RunState, evento: BatutaEvent): RunState {
       if (estado.estado !== "CHECKPOINT") {
         throw imposible(evento, estado, "La revisión llega tras CHECKPOINT.");
       }
-      return { ...base, estado: "REVIEW" };
+      return { ...aplicarUsoOpcional(base, evento), estado: "REVIEW" };
     }
     case "pr_creada": {
       if (estado.estado !== "REVIEW") throw imposible(evento, estado, "El PR se crea en REVIEW.");

@@ -288,4 +288,24 @@ describe("reductor puro (CA-3, CA-4)", () => {
       applyEvent(enCheckpoint, evento("gate_ejecutado", { paso: "SUB-01" })),
     ).toThrow(/CHECKPOINT/);
   });
+
+  it("Hito 12: revision_completada acumula costo_usd y modelo_activo opcionales", () => {
+    const enCheckpoint = rebuildState([
+      oportunidad(),
+      evento("spec_creada"),
+      evento("plan_creado"),
+      evento("subtarea_iniciada"),
+      evento("agente_completado", { payload: { costo_usd: 0.05, modelo: "m-impl" } }),
+      evento("checkpoint_creado"),
+    ]);
+    const trasRevision = applyEvent(
+      enCheckpoint,
+      evento("revision_completada", {
+        payload: { omitida: false, veredicto: "aprobado", costo_usd: 0.03, modelo: "m-rev" },
+      }),
+    );
+    expect(trasRevision.estado).toBe("REVIEW");
+    expect(trasRevision.presupuesto_acumulado_usd).toBe(0.08);
+    expect(trasRevision.modelo_activo).toBe("m-rev");
+  });
 });

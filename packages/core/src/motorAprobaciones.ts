@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import type { BatutaConfig } from "./config.js";
 import type { ResultadoLimpiezaWorktree } from "./git.js";
 import { parsePlan } from "./plan.js";
+import { formatearSeccionRevision } from "./motorRevisionHelpers.js";
 import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 import { esNoEncontrado } from "./sistema.js";
 import {
@@ -185,6 +186,17 @@ export async function textoSolicitud(
       const lineas = progreso.subtareas.map(
         (s) => `- ${s.id}: ${s.completada ? "completada" : "pendiente"} (${s.intentos} fallos)`,
       );
+      const bloqueRevision =
+        config.revision?.habilitada === true ||
+        progreso.revision?.rondaCompletada === true
+          ? [
+              ...formatearSeccionRevision(
+                progreso.revision,
+                config.revision?.habilitada === true,
+              ),
+              ``,
+            ]
+          : [];
       return [
         `# Solicitud de aprobación H3 (fusión final)`,
         ``,
@@ -193,6 +205,7 @@ export async function textoSolicitud(
         `## Subtareas`,
         ...lineas,
         ``,
+        ...bloqueRevision,
         `Revisa \`summary.md\` en la carpeta de la ejecución. No se hace push.`,
         ``,
       ].join("\n");
