@@ -337,6 +337,7 @@ export {
   ClaudeCodeRunner,
   construirInvocacionClaudeCode,
   FakeRunner,
+  interpolarPlantilla,
   MotivoFalloAgenteSchema,
   parsearSalidaClaudeCode,
   verificarPreflightClaudeCode,

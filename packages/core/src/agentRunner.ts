@@ -172,6 +172,21 @@ export function calcularCostoEstimado(
 }
 
 /**
+ * Interpola marcadores `{{clave}}` en una sola pasada para evitar doble
+ * expansión cuando el valor de una variable contiene otro marcador.
+ */
+export function interpolarPlantilla(
+  plantilla: string,
+  variables: Record<string, string>,
+): string {
+  return plantilla.replace(/\{\{(\w+)\}\}/g, (coincidencia, clave: string) =>
+    Object.prototype.hasOwnProperty.call(variables, clave)
+      ? variables[clave]!
+      : coincidencia,
+  );
+}
+
+/**
  * Carga la plantilla de prompt para un rol sustituyendo sus variables.
  */
 export async function cargarPlantillaPrompt(
@@ -183,13 +198,9 @@ export async function cargarPlantillaPrompt(
     directorioPrompts ??
     resolve(fileURLToPath(import.meta.url), "../../prompts");
   const rutaArchivo = join(dir, `${rol}.md`);
-  let contenido = await readFile(rutaArchivo, "utf8");
+  const contenido = await readFile(rutaArchivo, "utf8");
 
-  for (const [clave, valor] of Object.entries(variables)) {
-    contenido = contenido.replaceAll(`{{${clave}}}`, valor);
-  }
-
-  return contenido;
+  return interpolarPlantilla(contenido, variables);
 }
 
 /** Parámetros para la construcción pura de invocación de Claude Code. */

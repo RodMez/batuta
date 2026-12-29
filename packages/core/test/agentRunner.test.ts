@@ -15,6 +15,7 @@ import {
   EjecutorComandos,
   EjecutorComandosReal,
   FakeRunner,
+  interpolarPlantilla,
   ofuscarSecretos,
   parsearSalidaClaudeCode,
   verificarPreflightClaudeCode,
@@ -733,6 +734,25 @@ describe("cargarPlantillaPrompt", () => {
     expect(promptDbg).toContain("NEEDS_INPUT");
     expect(promptDbg).not.toContain("{{informe_fallo}}");
     expect(promptDbg).not.toContain("{{subtarea}}");
+  });
+
+  it("WP-23 (C-40): interpola en una sola pasada evitando doble expansión y propiedades de prototipo", async () => {
+    expect(
+      interpolarPlantilla("A={{subtarea}} B={{spec}} C={{desconocido}} D={{toString}}", {
+        subtarea: "Usa {{spec}} con $& y $$",
+        spec: "SECRETO",
+      }),
+    ).toBe("A=Usa {{spec}} con $& y $$ B=SECRETO C={{desconocido}} D={{toString}}");
+
+    const promptSE = await cargarPlantillaPrompt("software-engineer", {
+      subtarea: "Literal {{spec}} y {{esquema_salida}}",
+      spec: "CONTENIDO_SPEC_SENSIBLE",
+      reglas_repo: "Reglas",
+      archivos_permitidos: "src/a.ts",
+      esquema_salida: '{"schema":true}',
+    });
+    expect(promptSE).toContain("Literal {{spec}} y {{esquema_salida}}");
+    expect(promptSE.match(/CONTENIDO_SPEC_SENSIBLE/g)).toHaveLength(1);
   });
 
   it("WP-07c (C-07): ClaudeCodeRunner sanitiza task_id hostil y confina el log dentro de dirLogs", async () => {
