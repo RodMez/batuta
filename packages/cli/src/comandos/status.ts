@@ -23,6 +23,13 @@ export const StatusJsonSchema = z.strictObject({
   estado: z.string().min(1),
   puerta_pendiente: z.string().nullable(),
   pregunta_pendiente: z.string().nullable(),
+  pausa_cuota: z
+    .strictObject({
+      reset_time: z.string().nullable(),
+      bucket_ids: z.array(z.string()),
+      modelo: z.string().nullable(),
+    })
+    .nullable(),
   subtareas: z.array(
     z.strictObject({
       id: z.string(),
@@ -113,24 +120,15 @@ async function ejecutarStatusInterno(
       codigo: CODIGO_TERMINADA,
     };
   }
-  let pausaCuota: ProgresoMotor["pausaCuota"] | null = null;
-  try {
-    const textoProgreso = await entorno.fs.leerArchivo(
-      join(dirBatuta, "runs", args.runId, "motor.json"),
-    );
-    pausaCuota = (JSON.parse(textoProgreso) as ProgresoMotor).pausaCuota ?? null;
-  } catch {
-    pausaCuota = null;
-  }
   const lineas = [
     `Ejecución: ${ficha.run_id}`,
     `Estado: ${ficha.estado}`,
   ];
   if (ficha.puerta_pendiente) lineas.push(`Puerta pendiente: ${ficha.puerta_pendiente}`);
   if (ficha.pregunta_pendiente) lineas.push(`Pregunta pendiente: ${ficha.pregunta_pendiente}`);
-  if (ficha.estado === "WAITING_QUOTA" && pausaCuota) {
+  if (ficha.estado === "WAITING_QUOTA" && ficha.pausa_cuota) {
     lineas.push(
-      `Cuota en espera: reinicio estimado ${pausaCuota.resetTime ?? "desconocido"}`,
+      `Cuota en espera: reinicio estimado ${ficha.pausa_cuota.reset_time ?? "desconocido"}`,
     );
   }
   lineas.push(
@@ -191,6 +189,14 @@ async function fichaEstado(
     pregunta_pendiente:
       estado.estado === "WAITING_INPUT"
         ? (progreso?.esperaEntrada?.pregunta ?? "")
+        : null,
+    pausa_cuota:
+      estado.estado === "WAITING_QUOTA" && progreso?.pausaCuota
+        ? {
+            reset_time: progreso.pausaCuota.resetTime ?? null,
+            bucket_ids: progreso.pausaCuota.bucketIds ?? [],
+            modelo: progreso.pausaCuota.modelo ?? null,
+          }
         : null,
     subtareas,
     avance: {

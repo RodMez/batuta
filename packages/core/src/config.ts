@@ -209,7 +209,7 @@ const DEFAULT_APROBACIONES: {
   H3_merge: true,
 };
 
-const DEFAULT_POLITICA_COMANDOS: {
+export const DEFAULT_POLITICA_COMANDOS: {
   bajo: "permitir" | "registrar" | "pedir_confirmacion";
   medio: "permitir" | "registrar" | "pedir_confirmacion";
   alto: "permitir" | "registrar" | "pedir_confirmacion";
@@ -219,7 +219,7 @@ const DEFAULT_POLITICA_COMANDOS: {
   alto: "pedir_confirmacion",
 };
 
-const DEFAULT_NOTIFICACIONES: {
+export const DEFAULT_NOTIFICACIONES: {
   canal: "telegram";
   eventos: (
     | "aprobacion_requerida"

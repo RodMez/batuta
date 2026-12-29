@@ -703,7 +703,10 @@ export async function evaluarExito(
       await deps.store.agregar(runId, {
         tipo: "gate_ejecutado",
         paso: subtarea.id,
-        payload: crearPayloadGate(gate) as unknown as Record<string, unknown>,
+        payload: crearPayloadGate(
+          gate,
+          informe.gates_omitidos,
+        ) as unknown as Record<string, unknown>,
       });
     }
     const fallido = informe.gates.find((g: ResultadoGate) => g.resultado === "falla");

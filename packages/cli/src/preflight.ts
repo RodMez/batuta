@@ -1,4 +1,6 @@
 import {
+  DEFAULT_NOTIFICACIONES,
+  DEFAULT_POLITICA_COMANDOS,
   construirEntornoSesionAgy,
   resolverTipoRunner,
   sanitizarSalidaPersistida,
@@ -304,6 +306,47 @@ export async function ejecutarChequeos(
       nombre: "variables",
       estado: "correcto",
       detalle: "Sin variables de modelo requeridas.",
+    });
+  }
+
+  // Opciones parseadas que aún no tienen efecto en el MVP (WP-26 / C-18).
+  const pol = config.politica_comandos;
+  if (
+    pol.bajo !== DEFAULT_POLITICA_COMANDOS.bajo ||
+    pol.medio !== DEFAULT_POLITICA_COMANDOS.medio ||
+    pol.alto !== DEFAULT_POLITICA_COMANDOS.alto
+  ) {
+    chequeos.push({
+      nombre: "politica_comandos",
+      estado: "error",
+      detalle:
+        'La opción "politica_comandos" personalizada aún no se aplica en el motor; usa los valores por defecto (bajo: permitir, medio: registrar, alto: pedir_confirmacion) o elimínala.',
+    });
+  }
+
+  if (config.specs_en_repo === false) {
+    chequeos.push({
+      nombre: "specs_en_repo",
+      estado: "aviso",
+      detalle:
+        'La opción "specs_en_repo: false" aún no tiene efecto; las especificaciones siguen guardándose en .batuta/runs/<run_id>/.',
+    });
+  }
+
+  const eventosDefault = new Set<string>(DEFAULT_NOTIFICACIONES.eventos);
+  const eventosConfig = new Set<string>(config.notificaciones.eventos);
+  const mismosEventos =
+    eventosConfig.size === eventosDefault.size &&
+    Array.from(eventosConfig).every((e) => eventosDefault.has(e));
+  if (
+    config.notificaciones.canal !== DEFAULT_NOTIFICACIONES.canal ||
+    !mismosEventos
+  ) {
+    chequeos.push({
+      nombre: "notificaciones",
+      estado: "aviso",
+      detalle:
+        'La configuración personalizada de "notificaciones" aún no tiene efecto en el MVP (se usa NotificadorNulo).',
     });
   }
 

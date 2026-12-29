@@ -110,6 +110,7 @@ describe("manejadores de la CLI", () => {
       entorno,
     );
     expect(r1.codigo).toBe(10);
+    expect(r1.texto).toContain("Se aprueba H0 (presupuesto y límites)");
     expect(r1.texto).toMatch(/H3/);
 
     const st = await ejecutarStatus({ runId, repoDir, json: true, debug: false }, entorno);
@@ -121,6 +122,7 @@ describe("manejadores de la CLI", () => {
       entorno,
     );
     expect(r2.codigo).toBe(0);
+    expect(r2.texto).toContain("Se aprueba H3 (fusión final)");
     expect(r2.texto).toMatch(/DONE/);
   }, 90000);
 
@@ -785,6 +787,115 @@ describe("manejadores de la CLI", () => {
     const rResume = await ejecutarResume({ runId, repoDir, debug: false }, entorno);
     expect(rResume.codigo).toBe(3);
     expect(rResume.texto).toMatch(/Configuración inválida/i);
+  });
+
+  it("WP-24 (C-17): status --json expone pausa_cuota y lee motor.json una sola vez", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const baseEntorno = entornoReal();
+    const dirBatuta = join(repoDir, ".batuta");
+    const { RunStore } = await import("@batuta/core");
+    const { crearRelojFijo } = await import("../../core/test/helpers.js");
+    const store = new RunStore(dirBatuta, baseEntorno.fs, crearRelojFijo("2026-12-29T00:00:00Z"));
+    const runId = await store.iniciarEjecucion();
+    await store.agregar(runId, {
+      tipo: "ejecucion_pausada_por_cuota",
+      payload: {
+        reset_time: "2026-12-29T05:00:00Z",
+        buckets_bajo_umbral: ["gemini-5h"],
+        modelo: "gemini-3.8-flash-low",
+        retomar_en: "IMPLEMENT",
+      },
+    });
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(join(dirBatuta, "runs", runId), { recursive: true });
+    await writeFile(
+      join(dirBatuta, "runs", runId, "motor.json"),
+      JSON.stringify({
+        pausaCuota: {
+          resetTime: "2026-12-29T05:00:00Z",
+          bucketIds: ["gemini-5h"],
+          modelo: "gemini-3.8-flash-low",
+        },
+      }),
+      "utf8",
+    );
+
+    let lecturasMotor = 0;
+    const entornoContado = {
+      ...baseEntorno,
+      fs: {
+        ...baseEntorno.fs,
+        leerArchivo: async (ruta: string) => {
+          if (ruta.endsWith("motor.json")) lecturasMotor += 1;
+          return baseEntorno.fs.leerArchivo(ruta);
+        },
+      },
+    };
+
+    const stTexto = await ejecutarStatus({ runId, repoDir, json: false, debug: false }, entornoContado);
+    expect(stTexto.codigo).toBe(0);
+    expect(lecturasMotor).toBe(1);
+    expect(stTexto.texto).toContain("Cuota en espera: reinicio estimado 2026-12-29T05:00:00Z");
+
+    lecturasMotor = 0;
+    const stJson = await ejecutarStatus({ runId, repoDir, json: true, debug: false }, entornoContado);
+    expect(stJson.codigo).toBe(0);
+    expect(lecturasMotor).toBe(1);
+    const parsed = StatusJsonSchema.parse(JSON.parse(stJson.texto));
+    expect(parsed.pausa_cuota).toEqual({
+      reset_time: "2026-12-29T05:00:00Z",
+      bucket_ids: ["gemini-5h"],
+      modelo: "gemini-3.8-flash-low",
+    });
+  });
+
+  it("WP-26 (C-18): preflight reporta politica_comandos no-default como ERROR y specs_en_repo/notificaciones sin efecto como AVISO", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const configPath = join(repoDir, "batuta.yaml");
+    await writeFile(
+      configPath,
+      [
+        "proyecto: .",
+        "gates:",
+        "  - { nombre: ok, comando: 'node -v', timeout_seg: 10 }",
+        "politica_comandos:",
+        "  bajo: permitir",
+        "  medio: permitir",
+        "  alto: pedir_confirmacion",
+        "specs_en_repo: false",
+        "notificaciones:",
+        "  canal: telegram",
+        "  eventos: [fallo]",
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+
+    const { chequeos } = await ejecutarChequeos(entornoReal(), {
+      repoDir,
+      configPath,
+      simulado: true,
+    });
+    const pol = chequeos.find((c) => c.nombre === "politica_comandos");
+    const specs = chequeos.find((c) => c.nombre === "specs_en_repo");
+    const notif = chequeos.find((c) => c.nombre === "notificaciones");
+    expect(pol?.estado).toBe("error");
+    expect(specs?.estado).toBe("aviso");
+    expect(notif?.estado).toBe("aviso");
+
+    // Con valores por defecto no emite esos chequeos
+    await writeFile(configPath, CONFIG_LIBRE, "utf8");
+    await confirmarTodo(repoDir);
+    const { chequeos: chequeosDefault } = await ejecutarChequeos(entornoReal(), {
+      repoDir,
+      configPath,
+      simulado: true,
+    });
+    expect(chequeosDefault.find((c) => c.nombre === "politica_comandos")).toBeUndefined();
+    expect(chequeosDefault.find((c) => c.nombre === "specs_en_repo")).toBeUndefined();
+    expect(chequeosDefault.find((c) => c.nombre === "notificaciones")).toBeUndefined();
   });
 });
 

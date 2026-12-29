@@ -92,7 +92,11 @@ async function ejecutarApproveInterno(
   }
 
   const resultado = await motor.aprobar(args.runId, dirBatuta, args.puerta);
-  return presentarResultado(resultado, dirBatuta);
+  const presentado = presentarResultado(resultado, dirBatuta);
+  return {
+    texto: [...lineas, presentado.texto].join("\n"),
+    codigo: presentado.codigo,
+  };
 }
 
 /** Qué se aprueba en cada puerta, con rutas y hashes. */

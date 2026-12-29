@@ -113,12 +113,22 @@ describe("ejecutarGates (CA-7)", () => {
     expect(informe.gates[1]?.resultado).toBe("falla");
     expect(informe.gates[1]?.codigo_salida).toBe(2);
 
-    // El tercer gate no fue ejecutado
+    // El tercer gate no fue ejecutado y queda registrado en gates_omitidos
     expect(ejecutor.llamadas).toHaveLength(2);
     expect(ejecutor.llamadas.map((l) => l.comando)).toEqual([
       "npm run lint",
       "npm run typecheck",
     ]);
+    expect(informe.gates_omitidos).toEqual([
+      { nombre: "tests", motivo: 'omitido tras fallo de "tipos"' },
+    ]);
+    const payloadFallo = crearPayloadGate(informe.gates[1]!, informe.gates_omitidos);
+    expect(GateEjecutadoPayloadSchema.safeParse(payloadFallo).success).toBe(true);
+    expect(payloadFallo.gates_omitidos).toEqual([
+      { nombre: "tests", motivo: 'omitido tras fallo de "tipos"' },
+    ]);
+    const payloadOk = crearPayloadGate(informe.gates[0]!, informe.gates_omitidos);
+    expect(payloadOk.gates_omitidos).toBeUndefined();
   });
 
   it("permite continuar tras un fallo si la opción continuarTrasFallo es true (CA-7)", async () => {
@@ -135,6 +145,7 @@ describe("ejecutarGates (CA-7)", () => {
 
     expect(informe.exito).toBe(false);
     expect(informe.gates).toHaveLength(3);
+    expect(informe.gates_omitidos).toEqual([]);
     expect(ejecutor.llamadas).toHaveLength(3);
 
     expect(informe.gates[0]?.resultado).toBe("falla");
