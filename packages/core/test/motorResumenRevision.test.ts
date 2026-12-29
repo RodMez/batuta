@@ -73,6 +73,7 @@ async function prepararEnCheckpoint(params: {
   const progreso = progresoInicial(
     runId,
     {
+      version_esquema: 1,
       subtareas: [
         { id: "S1", titulo: "Demo", archivos: ["src/a.ts"], criterios: ["c1"], complejidad: "baja" },
       ],

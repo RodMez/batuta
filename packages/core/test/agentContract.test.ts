@@ -332,7 +332,6 @@ describe("contrato estructurado de revisores (Hito 12)", () => {
     expect(
       calcularVeredictoEfectivo({
         veredicto: "cambios_requeridos",
-        resumen: "Hallazgo crítico",
         hallazgos: [
           {
             severidad: "critica",
@@ -347,7 +346,6 @@ describe("contrato estructurado de revisores (Hito 12)", () => {
     expect(
       calcularVeredictoEfectivo({
         veredicto: "aprobado",
-        resumen: "Severidad alta",
         hallazgos: [
           {
             severidad: "alta",
@@ -362,7 +360,6 @@ describe("contrato estructurado de revisores (Hito 12)", () => {
     expect(
       calcularVeredictoEfectivo({
         veredicto: "bloqueante",
-        resumen: "Solo media pero bloqueante",
         hallazgos: [
           {
             severidad: "media",

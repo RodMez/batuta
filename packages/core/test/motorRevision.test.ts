@@ -140,6 +140,7 @@ async function prepararEntorno(params: {
   const progreso = progresoInicial(
     runId,
     {
+      version_esquema: 1,
       subtareas: [
         {
           id: "S1",
