@@ -369,11 +369,14 @@ export type {
   AntigravityRunnerDeps,
 } from "./antigravityRunner.js";
 export {
+  BACKOFF_BASE_USAGE_MS,
   BucketUsoSchema,
   CuotaManager,
   DatosUsoSchema,
+  ErrorCuotaNoDisponible,
   evaluarCuota,
   GrupoUsoSchema,
+  MAX_INTENTOS_USAGE,
   obtenerBucketsParaModelo,
   parsearRespuestaUso,
   RespuestaUsageAgySchema,
