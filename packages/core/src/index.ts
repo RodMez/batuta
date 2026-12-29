@@ -365,6 +365,22 @@ export {
   huellaCambios,
 } from "./motorSoloLectura.js";
 export {
+  calcularUsoRonda,
+  claveGatesFinales,
+  contarHallazgosPorSeveridad,
+  formatearSeccionRevision,
+  resumirCambiosSinDiff,
+  tieneCambiosDeBd,
+} from "./motorRevisionHelpers.js";
+export type { UsoTotalRevision } from "./motorRevisionHelpers.js";
+export { ejecutarRevision } from "./motorRevision.js";
+export type { ResultadoEjecucionRevision } from "./motorRevision.js";
+export type {
+  ConteoHallazgos,
+  ProgresoRevision,
+  ResultadoRevisorPersistido,
+} from "./motorTipos.js";
+export {
   decidirRolReintento,
   ejecutarSubtarea,
   evaluarExito,
