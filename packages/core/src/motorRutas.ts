@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { dirRun } from "./runStore.js";
-import type { BatutaConfig } from "./config.js";
+import { parseBatutaConfig, type BatutaConfig } from "./config.js";
 import type { ProgresoMotor } from "./motorTipos.js";
 import type { SistemaArchivos } from "./sistema.js";
 import type { Puerta } from "./state.js";
@@ -79,7 +79,15 @@ export async function leerConfigRun(
   runId: string,
 ): Promise<BatutaConfig> {
   const texto = await fs.leerArchivo(rutaConfig(dirBatuta, runId));
-  return JSON.parse(texto) as BatutaConfig;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(texto) as unknown;
+  } catch {
+    throw new Error(
+      `Configuración inválida en config.json de "${runId}": no es JSON válido`,
+    );
+  }
+  return parseBatutaConfig(raw);
 }
 
 export async function leerReglasRepo(
