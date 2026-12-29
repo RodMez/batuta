@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { parse as parseYaml } from "yaml";
+import { ReviewerRoleSchema } from "./agentContract.js";
 import { formatZodError, VersionEsquemaSchema } from "./validation.js";
 
 /**
@@ -137,6 +138,54 @@ export const RunnerConfigSchema = z.strictObject({
 });
 
 export type RunnerConfig = z.infer<typeof RunnerConfigSchema>;
+
+/** Políticas soportadas al concluir la revisión independiente (Hito 12). */
+export const REVISION_POLITICAS = ["informar", "bloquear"] as const;
+export const RevisionPoliticaSchema = z.enum(REVISION_POLITICAS);
+export type RevisionPolitica = z.infer<typeof RevisionPoliticaSchema>;
+
+/** Patrones por defecto para activar `database-reviewer` (semántica `coincideRutaProhibida`). */
+export const DEFAULT_PATRONES_BD: readonly string[] = [
+  "drizzle/",
+  "migrations/",
+  "prisma/",
+  "sql/",
+  "*.sql",
+  "schema.ts",
+  "schema.js",
+  "schema.prisma",
+];
+
+/** Configuración opcional de revisores independientes en `CHECKPOINT → REVIEW` (Hito 12). */
+export const RevisionConfigSchema = z
+  .strictObject({
+    habilitada: z.boolean().default(false),
+    revisores: z
+      .array(ReviewerRoleSchema)
+      .min(1)
+      .default(["code-reviewer", "security-reviewer", "database-reviewer"]),
+    patrones_bd: z
+      .array(z.string().min(1))
+      .default([...DEFAULT_PATRONES_BD]),
+    politica: RevisionPoliticaSchema.default("informar"),
+  })
+  .superRefine((rev, ctx) => {
+    const vistos = new Map<string, number>();
+    rev.revisores.forEach((rol, index) => {
+      const primero = vistos.get(rol);
+      if (primero !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["revisores", index],
+          message: `Revisor repetido: "${rol}" (ya incluido en revisores[${primero}])`,
+        });
+      } else {
+        vistos.set(rol, index);
+      }
+    });
+  });
+
+export type RevisionConfig = z.infer<typeof RevisionConfigSchema>;
 
 /** @deprecated Ya no se usa como default (runner es optional); se conserva por compatibilidad de imports. */
 export const DEFAULT_RUNNER: RunnerConfig = {
@@ -275,6 +324,7 @@ export const BatutaConfigSchema = z
     directorio_worktrees: z.string().min(1).optional(),
     variables_modelo: z.array(z.string().min(1)).default([]),
     notificaciones: NotificacionesSchema.default(DEFAULT_NOTIFICACIONES),
+    revision: RevisionConfigSchema.optional(),
   })
   .superRefine((config, ctx) => {
     const vistos = new Map<string, number>();

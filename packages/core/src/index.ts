@@ -64,6 +64,7 @@ export type {
 export {
   BatutaConfigSchema,
   DEFAULT_NOTIFICACIONES,
+  DEFAULT_PATRONES_BD,
   DEFAULT_POLITICA_COMANDOS,
   GATE_FASE_VALUES,
   GateFaseSchema,
@@ -71,10 +72,19 @@ export {
   parseBatutaConfig,
   parseBatutaConfigYaml,
   resolverTipoRunner,
+  REVISION_POLITICAS,
+  RevisionConfigSchema,
+  RevisionPoliticaSchema,
   seleccionarGatesPorFase,
   sinGatesDeSubtarea,
 } from "./config.js";
-export type { BatutaConfig, Gate, GateFase } from "./config.js";
+export type {
+  BatutaConfig,
+  Gate,
+  GateFase,
+  RevisionConfig,
+  RevisionPolitica,
+} from "./config.js";
 export {
   MARCADOR_ENTORNO_REDACTADO,
   esReferenciaEntorno,

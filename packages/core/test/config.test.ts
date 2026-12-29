@@ -305,4 +305,67 @@ describe("configuración (CA-1, CA-2, CA-3)", () => {
       }),
     ).toThrow(/fase/);
   });
+
+  it("Hito 12: revision es opcional, aplica defaults seguros y rechaza revisores duplicados", () => {
+    const sinRevision = parseBatutaConfig(baseValida());
+    expect(sinRevision.revision).toBeUndefined();
+
+    const habilitada = parseBatutaConfig({
+      ...baseValida(),
+      revision: { habilitada: true },
+    });
+    expect(habilitada.revision?.habilitada).toBe(true);
+    expect(habilitada.revision?.politica).toBe("informar");
+    expect(habilitada.revision?.revisores).toEqual([
+      "code-reviewer",
+      "security-reviewer",
+      "database-reviewer",
+    ]);
+    expect(habilitada.revision?.patrones_bd).toContain("drizzle/");
+
+    const personalizada = parseBatutaConfig({
+      ...baseValida(),
+      revision: {
+        habilitada: true,
+        revisores: ["code-reviewer", "security-reviewer"],
+        patrones_bd: ["db/"],
+        politica: "bloquear",
+      },
+    });
+    expect(personalizada.revision?.politica).toBe("bloquear");
+    expect(personalizada.revision?.revisores).toEqual([
+      "code-reviewer",
+      "security-reviewer",
+    ]);
+
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        revision: {
+          habilitada: true,
+          revisores: ["code-reviewer", "code-reviewer"],
+        },
+      }),
+    ).toThrow(/revisores/i);
+
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        revision: {
+          habilitada: true,
+          politica: "corregir",
+        },
+      }),
+    ).toThrow(/politica/i);
+
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        revision: {
+          habilitada: true,
+          max_rondas: 2,
+        },
+      }),
+    ).toThrow(/max_rondas/i);
+  });
 });

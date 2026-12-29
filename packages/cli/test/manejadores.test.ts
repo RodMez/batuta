@@ -897,5 +897,75 @@ describe("manejadores de la CLI", () => {
     expect(chequeosDefault.find((c) => c.nombre === "specs_en_repo")).toBeUndefined();
     expect(chequeosDefault.find((c) => c.nombre === "notificaciones")).toBeUndefined();
   });
+
+  it("Hito 12: preflight avisa si revisores comparte modelo con software-engineer", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const configPath = join(repoDir, "batuta.yaml");
+    await writeFile(
+      configPath,
+      [
+        "version_esquema: 1",
+        "proyecto: demo",
+        "alias_modelos:",
+        "  igual: { modelo: gemini-4-hydrogen-high, entrada: 1, salida: 2, ventana: 100000 }",
+        "  distinto: { modelo: gemini-helium-high, entrada: 1, salida: 2, ventana: 100000 }",
+        "modelos:",
+        "  scout: igual",
+        "  resumenes: igual",
+        "  architect: igual",
+        "  software-engineer: { baja: igual, media: igual, alta: igual }",
+        "  debugger: igual",
+        "  revisores: igual",
+        "revision:",
+        "  habilitada: true",
+        "gates:",
+        '  - { nombre: ok, comando: "node -e process.exit(0)", timeout_seg: 10 }',
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+
+    const { chequeos } = await ejecutarChequeos(entornoReal(), {
+      repoDir,
+      configPath,
+      simulado: true,
+    });
+    const rev = chequeos.find((c) => c.nombre === "revisores");
+    expect(rev?.estado).toBe("aviso");
+    expect(rev?.detalle).toMatch(/gemini-4-hydrogen-high/);
+
+    // Con modelo distinto no emite aviso
+    await writeFile(
+      configPath,
+      [
+        "version_esquema: 1",
+        "proyecto: demo",
+        "alias_modelos:",
+        "  igual: { modelo: gemini-4-hydrogen-high, entrada: 1, salida: 2, ventana: 100000 }",
+        "  distinto: { modelo: gemini-helium-high, entrada: 1, salida: 2, ventana: 100000 }",
+        "modelos:",
+        "  scout: igual",
+        "  resumenes: igual",
+        "  architect: igual",
+        "  software-engineer: { baja: igual, media: igual, alta: igual }",
+        "  debugger: igual",
+        "  revisores: distinto",
+        "revision:",
+        "  habilitada: true",
+        "gates:",
+        '  - { nombre: ok, comando: "node -e process.exit(0)", timeout_seg: 10 }',
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+
+    const { chequeos: chequeosDistintos } = await ejecutarChequeos(entornoReal(), {
+      repoDir,
+      configPath,
+      simulado: true,
+    });
+    expect(chequeosDistintos.find((c) => c.nombre === "revisores")).toBeUndefined();
+  });
 });
 
