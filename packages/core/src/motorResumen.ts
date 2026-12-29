@@ -182,11 +182,11 @@ export async function generarCierre(
     if (falloFinal) return falloFinal;
     await deps.store.agregar(runId, {
       tipo: "revision_completada",
-      payload: { omitida: true, motivo: "hito 6 sin revisores" },
+      payload: { omitida: true, motivo: "revisores automáticos no incluidos en el MVP" },
     });
     await deps.store.agregar(runId, {
       tipo: "pr_creada",
-      payload: { omitida: true, motivo: "hito 6 sin push" },
+      payload: { omitida: true, motivo: "push automático desactivado en el MVP" },
     });
     const resumen = textoResumen(progreso, deps.reloj.ahoraIso());
     await deps.fs.escribirArchivo(rutaResumen(dirBatuta, runId), resumen);
@@ -196,7 +196,7 @@ export async function generarCierre(
   if (estado.estado === "REVIEW") {
     await deps.store.agregar(runId, {
       tipo: "pr_creada",
-      payload: { omitida: true, motivo: "hito 6 sin push" },
+      payload: { omitida: true, motivo: "push automático desactivado en el MVP" },
     });
     return null;
   }

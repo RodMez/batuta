@@ -110,6 +110,7 @@ describe("manejadores de la CLI", () => {
       entorno,
     );
     expect(r1.codigo).toBe(10);
+    expect(r1.texto).toContain("Se aprueba H0 (presupuesto y límites)");
     expect(r1.texto).toMatch(/H3/);
 
     const st = await ejecutarStatus({ runId, repoDir, json: true, debug: false }, entorno);
@@ -121,6 +122,7 @@ describe("manejadores de la CLI", () => {
       entorno,
     );
     expect(r2.codigo).toBe(0);
+    expect(r2.texto).toContain("Se aprueba H3 (fusión final)");
     expect(r2.texto).toMatch(/DONE/);
   }, 90000);
 

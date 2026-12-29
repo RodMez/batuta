@@ -234,6 +234,15 @@ describe("motor integración", () => {
     // Notificador invocado en pausas y final
     expect(avisos.avisos.length).toBeGreaterThan(0);
 
+    // WP-27 (C-38): eventos de cierre sin textos obsoletos ("hito 6")
+    const lectura = await store.leer(runId);
+    const rev = lectura.eventos.find((e) => e.tipo === "revision_completada");
+    const pr = lectura.eventos.find((e) => e.tipo === "pr_creada");
+    expect(String(rev?.payload["motivo"])).not.toMatch(/hito 6/i);
+    expect(String(pr?.payload["motivo"])).not.toMatch(/hito 6/i);
+    expect(String(rev?.payload["motivo"])).toMatch(/MVP/);
+    expect(String(pr?.payload["motivo"])).toMatch(/MVP/);
+
     // Limpieza del worktree para no dejar restos
     const git = new ModuloGitReal(new EjecutorComandosReal());
     try {
