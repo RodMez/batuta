@@ -54,6 +54,28 @@ describe("BufferTruncado (CA-3)", () => {
     expect(res.descartados).toBe(1000 * 1024 - 512);
     expect(res.texto.length).toBeLessThan(1024); // Acotado en tamaño
   });
+
+  it("WP-19 (C-31): trunca sin partir caracteres UTF-8 multibyte (sin U+FFFD)", () => {
+    // 128 bytes -> mitadBytes = 64. Con 'A' + emojis (4 bytes), el corte cae a mitad de emoji.
+    const buf = new BufferTruncado(129);
+    const texto = `A${"🚀".repeat(40)}ééé${"🚀".repeat(40)}Z`;
+    buf.agregar(Buffer.from(texto, "utf8"));
+    const res = buf.obtenerResultado();
+    expect(res.descartados).toBeGreaterThan(0);
+    expect(res.texto).not.toContain("\uFFFD");
+    expect(res.texto.startsWith("A🚀")).toBe(true);
+    expect(res.texto.endsWith("🚀Z")).toBe(true);
+
+    // También en streaming byte a byte (donde cabeza y cola se parten entre chunks)
+    const bufStream = new BufferTruncado(129);
+    const bytes = Buffer.from(texto, "utf8");
+    for (let i = 0; i < bytes.length; i += 3) {
+      bufStream.agregar(bytes.subarray(i, i + 3));
+    }
+    const resStream = bufStream.obtenerResultado();
+    expect(resStream.descartados).toBeGreaterThan(0);
+    expect(resStream.texto).not.toContain("\uFFFD");
+  });
 });
 
 describe("construirEntornoLimpio (CA-4)", () => {

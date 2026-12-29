@@ -27,6 +27,9 @@ export function leerTextoRegistro(texto: string): LecturaRegistro {
   const eventos: BatutaEvent[] = [];
   utiles.forEach((trozo: string, indice: number): void => {
     const linea = trozo.endsWith("\r") ? trozo.slice(0, -1) : trozo;
+    if (linea.trim() === "") {
+      return;
+    }
     try {
       eventos.push(parseEventLine(linea));
     } catch (error) {

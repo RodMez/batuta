@@ -1,5 +1,6 @@
-import { execSync, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { cortarCabezaUtf8, cortarColaUtf8 } from "./salidaSegura.js";
 import { detalleError } from "./sistema.js";
 
 /** Opciones para la ejecución de un comando. */
@@ -157,10 +158,13 @@ export class BufferTruncado {
       return { texto: buf.toString("utf8"), descartados: 0 };
     }
 
-    const bufCabeza = Buffer.concat(this.cabeza);
-    const bufColaTotal = Buffer.concat(this.cola);
-    const bufCola = bufColaTotal.subarray(
-      Math.max(0, bufColaTotal.length - this.mitadBytes),
+    const bufCabeza = cortarCabezaUtf8(
+      Buffer.concat(this.cabeza),
+      this.mitadBytes,
+    );
+    const bufCola = cortarColaUtf8(
+      Buffer.concat(this.cola),
+      this.mitadBytes,
     );
     const descartados = this.bytesTotales - (bufCabeza.length + bufCola.length);
 
@@ -181,7 +185,14 @@ export function matarArbolProcesos(pid: number): void {
   }
   if (process.platform === "win32") {
     try {
-      execSync(`taskkill /PID ${pid} /T /F`, { stdio: "ignore" });
+      const child = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.on("error", () => {
+        // Ignorar si taskkill falla o el proceso ya terminó
+      });
+      child.unref();
     } catch {
       // Ignorar si el proceso ya terminó
     }
