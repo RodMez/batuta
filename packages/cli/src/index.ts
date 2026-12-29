@@ -280,11 +280,12 @@ export async function runCli(
   const program = createProgram(CLI_VERSION, entorno);
   program.exitOverride();
   try {
-    await program.parseAsync(argv);
     if (argv.slice(2).length === 0) {
-      program.outputHelp();
+      process.stdout.write(program.helpInformation());
       process.exitCode = 2;
+      return;
     }
+    await program.parseAsync(argv);
   } catch (error) {
     process.exitCode = manejarErrorParseo(error);
   }
