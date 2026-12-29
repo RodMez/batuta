@@ -46,6 +46,8 @@ export type {
 } from "./agentContract.js";
 export {
   BatutaConfigSchema,
+  DEFAULT_NOTIFICACIONES,
+  DEFAULT_POLITICA_COMANDOS,
   GATE_FASE_VALUES,
   GateFaseSchema,
   loadBatutaConfig,

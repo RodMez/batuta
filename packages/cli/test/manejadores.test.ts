@@ -847,5 +847,53 @@ describe("manejadores de la CLI", () => {
       modelo: "gemini-3.8-flash-low",
     });
   });
+
+  it("WP-26 (C-18): preflight reporta politica_comandos no-default como ERROR y specs_en_repo/notificaciones sin efecto como AVISO", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const configPath = join(repoDir, "batuta.yaml");
+    await writeFile(
+      configPath,
+      [
+        "proyecto: .",
+        "gates:",
+        "  - { nombre: ok, comando: 'node -v', timeout_seg: 10 }",
+        "politica_comandos:",
+        "  bajo: permitir",
+        "  medio: permitir",
+        "  alto: pedir_confirmacion",
+        "specs_en_repo: false",
+        "notificaciones:",
+        "  canal: telegram",
+        "  eventos: [fallo]",
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+
+    const { chequeos } = await ejecutarChequeos(entornoReal(), {
+      repoDir,
+      configPath,
+      simulado: true,
+    });
+    const pol = chequeos.find((c) => c.nombre === "politica_comandos");
+    const specs = chequeos.find((c) => c.nombre === "specs_en_repo");
+    const notif = chequeos.find((c) => c.nombre === "notificaciones");
+    expect(pol?.estado).toBe("error");
+    expect(specs?.estado).toBe("aviso");
+    expect(notif?.estado).toBe("aviso");
+
+    // Con valores por defecto no emite esos chequeos
+    await writeFile(configPath, CONFIG_LIBRE, "utf8");
+    await confirmarTodo(repoDir);
+    const { chequeos: chequeosDefault } = await ejecutarChequeos(entornoReal(), {
+      repoDir,
+      configPath,
+      simulado: true,
+    });
+    expect(chequeosDefault.find((c) => c.nombre === "politica_comandos")).toBeUndefined();
+    expect(chequeosDefault.find((c) => c.nombre === "specs_en_repo")).toBeUndefined();
+    expect(chequeosDefault.find((c) => c.nombre === "notificaciones")).toBeUndefined();
+  });
 });
 
