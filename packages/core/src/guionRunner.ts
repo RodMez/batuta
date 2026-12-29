@@ -1,4 +1,3 @@
-import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import { z } from "zod";
 import { AgentOutputSchema } from "./agentContract.js";
@@ -14,6 +13,7 @@ import {
   MotivoFalloAgenteSchema,
   validarSalidaSegunTipo,
 } from "./agentRunner.js";
+import { sistemaArchivosNode, type SistemaArchivos } from "./sistema.js";
 import { formatZodError } from "./validation.js";
 
 /**
@@ -85,6 +85,7 @@ export class RunnerGuionado implements AgentRunner {
   constructor(
     private readonly guion: GuionSimulado,
     private readonly desde = 0,
+    private readonly fs: SistemaArchivos = sistemaArchivosNode,
   ) {}
 
   async ejecutar(
@@ -113,8 +114,8 @@ export class RunnerGuionado implements AgentRunner {
       if (destino !== base && !destino.startsWith(base + sep)) {
         throw new Error(`Ruta del guion fuera del worktree: "${relativa}"`);
       }
-      await mkdir(dirname(destino), { recursive: true });
-      await writeFile(destino, contenido, "utf8");
+      await this.fs.crearDir(dirname(destino));
+      await this.fs.escribirArchivo(destino, contenido);
     }
 
     const uso: UsoAgente = {

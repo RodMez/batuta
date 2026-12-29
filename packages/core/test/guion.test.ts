@@ -1,6 +1,6 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   listarEjecuciones,
@@ -181,6 +181,20 @@ describe("guion simulado", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("WP-18 (C-29): RunnerGuionado usa el SistemaArchivos inyectado sin tocar disco", async () => {
+    const fsMem = new SistemaArchivosMemoria();
+    const worktree = join("memoria", "worktree-1");
+    const runner = new RunnerGuionado(
+      parseGuion({ llamadas: [{ archivos: { "src/hola.ts": "export const x = 1;\n" } }] }),
+      0,
+      fsMem,
+    );
+    const res = await runner.ejecutar(inputBase(), contextoBase(worktree));
+    expect(res.exito).toBe(true);
+    const escrito = fsMem.verArchivo(resolve(worktree, "src/hola.ts"));
+    expect(escrito).toBe("export const x = 1;\n");
   });
 });
 

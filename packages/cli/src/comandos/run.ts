@@ -117,7 +117,7 @@ async function ejecutarRunInterno(
     void planValido;
   }
 
-  const reglasRepo = await leerReglasRepo(repoDir);
+  const reglasRepo = await leerReglasRepo(repoDir, entorno.fs);
   await asegurarExclusionBatuta(entorno, repoDir);
 
   const { chequeos, config } = await ejecutarChequeos(entorno, {
