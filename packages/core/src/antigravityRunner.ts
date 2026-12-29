@@ -1,5 +1,5 @@
 import { mkdir, writeFile, unlink } from "node:fs/promises";
-import { dirname, join, resolve, relative, isAbsolute, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
@@ -24,11 +24,18 @@ import {
   EjecutorComandosReal,
   ResultadoComando,
 } from "./commandRunner.js";
-import { CuotaManager, EvaluacionCuota } from "./cuotaManager.js";
+import {
+  CuotaManager,
+  ErrorCuotaNoDisponible,
+  EvaluacionCuota,
+} from "./cuotaManager.js";
 import { ofuscarSecretos } from "./diffPolicy.js";
 
 /** Límite de seguridad de longitud para el prompt pasado por -p (evita límite de ~32k en Windows). */
 export const LIMITE_LONGITUD_PROMPT_AGY = 4000;
+
+/** Límite máximo de salida (stdout/stderr) para invocaciones de `agy` (16 MiB). */
+export const LIMITE_SALIDA_BYTES_AGY = 16 * 1024 * 1024;
 
 /**
  * Devuelve las variables de sesión requeridas por agy según la plataforma del SO (ADR 021, Decisión 4).
@@ -69,6 +76,7 @@ export function construirEntornoSesionAgy(
 export interface AntigravityRunnerConfig {
   binPath?: string;
   timeoutMs?: number;
+  limiteSalidaBytes?: number;
   umbralCuota?: number;
   validarRutaWorktree?: boolean;
   raizWorktrees?: string;
@@ -102,8 +110,12 @@ function normalizarRutaPosix(ruta: string): string {
 export function esWorktreeValido(
   directorioTrabajo: string,
   raizWorktreesEsperada?: string,
+  plataforma: NodeJS.Platform = process.platform,
 ): boolean {
   const rutaTrabajoResuelta = resolve(directorioTrabajo);
+  const trabajoNorm = normalizarRutaPosix(rutaTrabajoResuelta).replace(/\/+$/, "");
+  const trabajoBusqueda =
+    plataforma === "win32" ? trabajoNorm.toLowerCase() : trabajoNorm;
 
   const raizCruda =
     typeof raizWorktreesEsperada === "string" &&
@@ -112,30 +124,31 @@ export function esWorktreeValido(
       : undefined;
   if (raizCruda) {
     const raizResuelta = resolve(raizCruda);
+    const raizNorm = normalizarRutaPosix(raizResuelta).replace(/\/+$/, "");
+    const raizBusqueda =
+      plataforma === "win32" ? raizNorm.toLowerCase() : raizNorm;
     // No puede ser la raíz misma de worktrees
-    if (esMismaRuta(rutaTrabajoResuelta, raizResuelta)) {
+    if (trabajoBusqueda === raizBusqueda) {
       return false;
     }
-    const rel = relative(raizResuelta, rutaTrabajoResuelta);
-    if (rel.length === 0 || isAbsolute(rel)) {
+    // Debe estar dentro de la raíz por segmento (no por prefijo de nombre)
+    if (!trabajoBusqueda.startsWith(`${raizBusqueda}/`)) {
       return false;
     }
-    // Debe estar dentro de la raíz y no escapar hacia arriba (por segmentos, no por prefijo).
-    if (rel === ".." || rel.startsWith(`..${sep}`)) {
+    const resto = trabajoNorm.slice(raizNorm.length + 1);
+    if (resto.length === 0 || resto.split("/").includes("..")) {
       return false;
     }
     return true;
   }
 
   // Validación canónica por defecto: debe ser un subdirectorio hijo de .batuta/worktrees/
-  const norm = normalizarRutaPosix(rutaTrabajoResuelta);
   const marcador = "/.batuta/worktrees/";
-  const normBusqueda = process.platform === "win32" ? norm.toLowerCase() : norm;
-  const idx = normBusqueda.lastIndexOf(marcador);
+  const idx = trabajoBusqueda.lastIndexOf(marcador);
   if (idx === -1) {
     return false;
   }
-  const hijo = norm.slice(idx + marcador.length).trim();
+  const hijo = trabajoNorm.slice(idx + marcador.length).trim();
   if (hijo.length === 0 || hijo.startsWith("/")) {
     return false;
   }
@@ -144,15 +157,6 @@ export function esWorktreeValido(
     return false;
   }
   return true;
-}
-
-function esMismaRuta(a: string, b: string): boolean {
-  if (a === b) return true;
-  // Windows: sistema de archivos insensible a mayúsculas.
-  if (process.platform === "win32") {
-    return a.toLowerCase() === b.toLowerCase();
-  }
-  return false;
 }
 
 export { sanitizarTaskIdParaArchivo };
@@ -164,6 +168,7 @@ export { sanitizarTaskIdParaArchivo };
 export class AntigravityRunner implements AgentRunner {
   private binPath: string;
   private timeoutMs: number;
+  private limiteSalidaBytes: number;
   private umbralCuota: number;
   private validarWorktree: boolean;
   private raizWorktrees?: string;
@@ -178,6 +183,7 @@ export class AntigravityRunner implements AgentRunner {
   ) {
     this.binPath = config?.binPath ?? "agy";
     this.timeoutMs = config?.timeoutMs ?? 300_000;
+    this.limiteSalidaBytes = config?.limiteSalidaBytes ?? LIMITE_SALIDA_BYTES_AGY;
     this.umbralCuota = config?.umbralCuota ?? 0.05;
     this.validarWorktree = config?.validarRutaWorktree ?? true;
     this.raizWorktrees = config?.raizWorktrees;
@@ -207,7 +213,7 @@ export class AntigravityRunner implements AgentRunner {
     const raizEsperada = contexto.raizWorktrees ?? this.raizWorktrees;
     if (
       this.validarWorktree &&
-      !esWorktreeValido(contexto.directorioTrabajo, raizEsperada)
+      !esWorktreeValido(contexto.directorioTrabajo, raizEsperada, this.plataforma)
     ) {
       const errorMsg = `Seguridad: El directorio de trabajo "${contexto.directorioTrabajo}" no es un worktree válido hijo de "${raizEsperada ?? ".batuta/worktrees/"}"`;
       await this.guardarLog(rutaLog, `[RECHAZO CWD] ${errorMsg}`);
@@ -249,8 +255,22 @@ export class AntigravityRunner implements AgentRunner {
         this.umbralCuota,
       );
     } catch (error) {
-      // Si la consulta de cuota falla, es un error real del sistema
       const errTexto = error instanceof Error ? error.message : String(error);
+      if (error instanceof ErrorCuotaNoDisponible) {
+        await this.guardarLog(rutaLog, `[CUOTA NO DISPONIBLE PROACTIVA] ${errTexto}`);
+        return {
+          exito: false,
+          output: null,
+          motivoFallo: "cuota_no_disponible",
+          uso: { tokensEntrada: 0, tokensSalida: 0, turnos: 0 },
+          costoEstimado: { montoUsd: null, desconocido: true },
+          modeloEfectivo: contexto.modelo,
+          duracionMs: Date.now() - inicio,
+          rutaLog,
+          reintentos: 0,
+        };
+      }
+      // Si el error no es indisponibilidad de /usage (p. ej. catálogo incompleto), es error real
       await this.guardarLog(rutaLog, `[ERROR CUOTA PROACTIVA] ${errTexto}`);
       return {
         exito: false,
@@ -351,6 +371,7 @@ export class AntigravityRunner implements AgentRunner {
         return this.ejecutor.ejecutarArgs(this.binPath, args, {
           cwd: contexto.directorioTrabajo,
           timeoutMs: timeoutEfectivo,
+          limiteSalidaBytes: this.limiteSalidaBytes,
           entornoExtra,
         });
       };
@@ -454,6 +475,7 @@ export class AntigravityRunner implements AgentRunner {
       const interpretacion = this.interpretarSalidaAgy(
         resultadoCmd.salidaEstandar,
         tipoEsquema,
+        resultadoCmd.bytesDescartadosStdout,
       );
 
       // Control del límite de pasos (turnos) si se definieron
@@ -519,6 +541,7 @@ export class AntigravityRunner implements AgentRunner {
   private interpretarSalidaAgy(
     salidaEstandar: string,
     tipoEsquema: TipoEsquemaSalida = "default",
+    bytesDescartadosStdout?: number,
   ): {
     exito: boolean;
     agentOutput: AgentOutput | null;
@@ -527,6 +550,16 @@ export class AntigravityRunner implements AgentRunner {
     uso: UsoAgente;
     errorValidacion?: string;
   } {
+    if ((bytesDescartadosStdout ?? 0) > 0) {
+      return {
+        exito: false,
+        agentOutput: null,
+        motivoFallo: "salida_invalida",
+        uso: { tokensEntrada: 0, tokensSalida: 0, turnos: 0 },
+        errorValidacion: `Salida JSON de agy truncada: se descartaron ${bytesDescartadosStdout} bytes al superar el límite de ${this.limiteSalidaBytes} bytes.`,
+      };
+    }
+
     let rawJson: Record<string, unknown>;
     try {
       rawJson = JSON.parse(salidaEstandar.trim()) as Record<string, unknown>;

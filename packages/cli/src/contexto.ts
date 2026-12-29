@@ -8,6 +8,7 @@ import {
   MotorFlujo,
   NotificadorNulo,
   RunnerGuionado,
+  esNoEncontrado,
   leerConfigRun,
   parseBatutaConfigYaml,
   parseGuionJson,
@@ -25,6 +26,8 @@ import {
   type Reloj,
   type SistemaArchivos,
 } from "@batuta/core";
+
+import { validarRunId } from "./salida.js";
 
 /** Dependencias inyectables de los manejadores (ver pauta del hito 0). */
 export interface EntornoCLI {
@@ -185,15 +188,19 @@ export async function prepararContinuacion(
   runId: string,
   guionPath?: string,
 ): Promise<DepsEjecucion> {
+  validarRunId(runId);
   const dirBatuta = dirBatutaDe(repoDir);
   const store = new RunStore(dirBatuta, entorno.fs, entorno.reloj);
   let config: BatutaConfig;
   try {
     config = await leerConfigRun(entorno.fs, dirBatuta, runId);
-  } catch {
-    throw new Error(
-      `Ejecución desconocida: "${runId}" (¿repo correcto con --repo?).`,
-    );
+  } catch (error) {
+    if (esNoEncontrado(error)) {
+      throw new Error(
+        `Ejecución desconocida: "${runId}" (¿repo correcto con --repo?).`,
+      );
+    }
+    throw error;
   }
   let guion: GuionSimulado | undefined;
   let desde = 0;

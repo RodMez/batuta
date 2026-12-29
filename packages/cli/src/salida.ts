@@ -1,6 +1,6 @@
 import { CommanderError } from "commander";
 import { join } from "node:path";
-import { dirRun, type ResultadoMotor } from "@batuta/core";
+import { dirRun, RunIdSchema, type ResultadoMotor } from "@batuta/core";
 
 /** Códigos de salida documentados (sección 4). */
 export const CODIGO_TERMINADA = 0;
@@ -18,6 +18,17 @@ export class ErrorUsoCLI extends Error {
     super(mensaje);
     this.name = "ErrorUsoCLI";
   }
+}
+
+/** Valida un `run_id` de entrada contra `RunIdSchema` antes de construir rutas. */
+export function validarRunId(runId: string): string {
+  const resultado = RunIdSchema.safeParse(runId);
+  if (!resultado.success) {
+    throw new ErrorUsoCLI(
+      `Identificador de ejecución inválido: "${runId}". Formato esperado: RUN-AAAA-MM-DD-NNN.`,
+    );
+  }
+  return resultado.data;
 }
 
 const PATRONES_CORRUPTO: readonly RegExp[] = [

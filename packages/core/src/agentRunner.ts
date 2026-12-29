@@ -33,6 +33,7 @@ export const MotivoFalloAgenteSchema = z.enum([
   "error_herramienta",
   "error_proceso",
   "cuota_agotada",
+  "cuota_no_disponible",
 ]);
 
 export type MotivoFalloAgente = z.infer<typeof MotivoFalloAgenteSchema>;
@@ -171,6 +172,21 @@ export function calcularCostoEstimado(
 }
 
 /**
+ * Interpola marcadores `{{clave}}` en una sola pasada para evitar doble
+ * expansión cuando el valor de una variable contiene otro marcador.
+ */
+export function interpolarPlantilla(
+  plantilla: string,
+  variables: Record<string, string>,
+): string {
+  return plantilla.replace(/\{\{(\w+)\}\}/g, (coincidencia, clave: string) =>
+    Object.prototype.hasOwnProperty.call(variables, clave)
+      ? variables[clave]!
+      : coincidencia,
+  );
+}
+
+/**
  * Carga la plantilla de prompt para un rol sustituyendo sus variables.
  */
 export async function cargarPlantillaPrompt(
@@ -182,13 +198,9 @@ export async function cargarPlantillaPrompt(
     directorioPrompts ??
     resolve(fileURLToPath(import.meta.url), "../../prompts");
   const rutaArchivo = join(dir, `${rol}.md`);
-  let contenido = await readFile(rutaArchivo, "utf8");
+  const contenido = await readFile(rutaArchivo, "utf8");
 
-  for (const [clave, valor] of Object.entries(variables)) {
-    contenido = contenido.replaceAll(`{{${clave}}}`, valor);
-  }
-
-  return contenido;
+  return interpolarPlantilla(contenido, variables);
 }
 
 /** Parámetros para la construcción pura de invocación de Claude Code. */
@@ -677,6 +689,55 @@ export class ClaudeCodeRunner implements AgentRunner {
       };
     }
 
+    const resolverFalloCodigoSalida = async (
+      resCmd: Awaited<ReturnType<typeof ejecutarIntento>>,
+      etiqueta: string,
+      usoPrevio: UsoAgente | null,
+    ): Promise<AgentRunResult> => {
+      const parcial = parsearSalidaClaudeCode(
+        resCmd.salidaEstandar,
+        tipoEsquema,
+      );
+      const motivo: MotivoFalloAgente =
+        !parcial.exito &&
+        parcial.motivoFallo !== null &&
+        parcial.motivoFallo !== "salida_invalida"
+          ? parcial.motivoFallo
+          : "error_proceso";
+      const usoIntento: UsoAgente = {
+        tokensEntrada:
+          parcial.uso.tokensEntrada > 0
+            ? parcial.uso.tokensEntrada
+            : tokensEntradaStreaming,
+        tokensSalida:
+          parcial.uso.tokensSalida > 0
+            ? parcial.uso.tokensSalida
+            : tokensSalidaStreaming,
+        turnos: Math.max(parcial.uso.turnos ?? 0, turnosStreaming),
+      };
+      const usoTotal = usoPrevio ? sumarUso(usoPrevio, usoIntento) : usoIntento;
+      await this.guardarLog(
+        rutaLog,
+        `[${etiqueta}] Código de salida ${String(resCmd.codigoSalida)}. Motivo: ${motivo}.\n--- STDOUT ---\n${resCmd.salidaEstandar}\n--- STDERR ---\n${resCmd.salidaError}`,
+      );
+      return {
+        exito: false,
+        output: null,
+        motivoFallo: motivo,
+        uso: usoTotal,
+        costoEstimado: this.calcularCosto(usoTotal, contexto),
+        modeloEfectivo: contexto.modelo,
+        duracionMs: Date.now() - inicio,
+        rutaLog,
+        reintentos,
+      };
+    };
+
+    // Comprobar si el proceso salió con código distinto de cero antes de aceptar éxito
+    if (resultadoCmd.codigoSalida !== 0) {
+      return resolverFalloCodigoSalida(resultadoCmd, "ERROR PROCESO", null);
+    }
+
     let interpretacion = parsearSalidaClaudeCode(
       resultadoCmd.salidaEstandar,
       tipoEsquema,
@@ -739,6 +800,14 @@ export class ClaudeCodeRunner implements AgentRunner {
           rutaLog,
           reintentos,
         };
+      }
+
+      if (resultadoCmd.codigoSalida !== 0) {
+        return resolverFalloCodigoSalida(
+          resultadoCmd,
+          "ERROR PROCESO EN REINTENTO",
+          usoPrimerIntento,
+        );
       }
 
       interpretacion = parsearSalidaClaudeCode(

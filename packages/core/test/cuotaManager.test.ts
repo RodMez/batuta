@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  BACKOFF_BASE_USAGE_MS,
+  CuotaManager,
+  ErrorCuotaNoDisponible,
   evaluarCuota,
+  MAX_INTENTOS_USAGE,
   obtenerBucketsParaModelo,
   parsearRespuestaUso,
-  CuotaManager,
 } from "../src/cuotaManager.js";
 import { EjecutorComandos } from "../src/commandRunner.js";
+import type { Reloj } from "../src/sistema.js";
 
 const FIXTURE_USAGE_REAL = JSON.stringify({
   conversation_id: "",
@@ -224,15 +228,20 @@ describe("Módulo de Cuotas (cuotaManager)", () => {
     expect(entornoCapturado).toBeDefined();
   });
 
-  it("CuotaManager lanza error real si la llamada a /usage falla", async () => {
+  it("CuotaManager reintenta con backoff exponencial y lanza ErrorCuotaNoDisponible al agotar intentos", async () => {
+    let llamadas = 0;
+    const esperas: number[] = [];
     const simulador: EjecutorComandos = {
-      ejecutarArgs: async () => ({
-        codigoSalida: 1,
-        salidaEstandar: "",
-        salidaError: "Error de red al consultar cuota",
-        duracionMs: 100,
-        timeoutVencido: false,
-      }),
+      ejecutarArgs: async () => {
+        llamadas++;
+        return {
+          codigoSalida: 1,
+          salidaEstandar: "",
+          salidaError: "Error de red al consultar cuota",
+          duracionMs: 100,
+          timeoutVencido: false,
+        };
+      },
       ejecutar: async () => ({
         codigoSalida: 1,
         salidaEstandar: "",
@@ -242,9 +251,153 @@ describe("Módulo de Cuotas (cuotaManager)", () => {
       }),
     };
 
-    const manager = new CuotaManager({ ejecutor: simulador });
-    await expect(manager.consultarBuckets()).rejects.toThrow(
-      "Error al consultar /usage de agy (código 1): Error de red al consultar cuota",
+    const manager = new CuotaManager({
+      ejecutor: simulador,
+      esperar: async (ms) => {
+        esperas.push(ms);
+      },
+    });
+    await expect(manager.consultarBuckets()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ErrorCuotaNoDisponible &&
+        err.message.includes(
+          "Error al consultar /usage de agy (código 1): Error de red al consultar cuota",
+        ),
+    );
+    expect(llamadas).toBe(MAX_INTENTOS_USAGE);
+    expect(esperas).toEqual([BACKOFF_BASE_USAGE_MS, BACKOFF_BASE_USAGE_MS * 2]);
+  });
+
+  it("CuotaManager se recupera si un reintento de /usage tiene éxito tras fallos transitorios", async () => {
+    let llamadas = 0;
+    const esperas: number[] = [];
+    const simulador: EjecutorComandos = {
+      ejecutarArgs: async () => {
+        llamadas++;
+        if (llamadas === 1) {
+          return {
+            codigoSalida: null,
+            salidaEstandar: "",
+            salidaError: "",
+            duracionMs: 30_000,
+            timeoutVencido: true,
+          };
+        }
+        if (llamadas === 2) {
+          return {
+            codigoSalida: 0,
+            salidaEstandar: "{truncado",
+            salidaError: "",
+            duracionMs: 50,
+            timeoutVencido: false,
+          };
+        }
+        return {
+          codigoSalida: 0,
+          salidaEstandar: FIXTURE_USAGE_REAL,
+          salidaError: "",
+          duracionMs: 50,
+          timeoutVencido: false,
+        };
+      },
+      ejecutar: async () => {
+        throw new Error("No debe llamar");
+      },
+    };
+
+    const manager = new CuotaManager({
+      ejecutor: simulador,
+      esperar: async (ms) => {
+        esperas.push(ms);
+      },
+    });
+    const buckets = await manager.consultarBuckets(true);
+    expect(buckets.length).toBe(5);
+    expect(llamadas).toBe(3);
+    expect(esperas).toEqual([BACKOFF_BASE_USAGE_MS, BACKOFF_BASE_USAGE_MS * 2]);
+  });
+
+  it("CuotaManager lanza ErrorCuotaNoDisponible si el ejecutor arroja excepción en todos los intentos", async () => {
+    let llamadas = 0;
+    const simulador: EjecutorComandos = {
+      ejecutarArgs: async () => {
+        llamadas++;
+        throw new Error("ENOENT agy");
+      },
+      ejecutar: async () => {
+        throw new Error("No debe llamar");
+      },
+    };
+    const manager = new CuotaManager({
+      ejecutor: simulador,
+      esperar: async () => {},
+    });
+    await expect(manager.consultarBuckets()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof ErrorCuotaNoDisponible &&
+        err.message.includes("ENOENT agy"),
+    );
+    expect(llamadas).toBe(MAX_INTENTOS_USAGE);
+  });
+
+  it("CuotaManager respeta el reloj inyectado para el TTL de caché", async () => {
+    let llamadas = 0;
+    let instanteIso = "2026-12-29T00:00:00.000Z";
+    const reloj: Reloj = { ahoraIso: () => instanteIso };
+    const simulador: EjecutorComandos = {
+      ejecutarArgs: async () => {
+        llamadas++;
+        return {
+          codigoSalida: 0,
+          salidaEstandar: FIXTURE_USAGE_REAL,
+          salidaError: "",
+          duracionMs: 10,
+          timeoutVencido: false,
+        };
+      },
+      ejecutar: async () => {
+        throw new Error("No debe llamar");
+      },
+    };
+
+    const manager = new CuotaManager({
+      ejecutor: simulador,
+      cacheTtlMs: 5000,
+      reloj,
+    });
+    await manager.verificarCuotaModelo("gemini-3.8-flash-low");
+    expect(llamadas).toBe(1);
+
+    instanteIso = "2026-12-29T00:00:04.000Z";
+    await manager.verificarCuotaModelo("gemini-3.8-flash-low");
+    expect(llamadas).toBe(1);
+
+    instanteIso = "2026-12-29T00:00:06.000Z";
+    await manager.verificarCuotaModelo("gemini-3.8-flash-low");
+    expect(llamadas).toBe(2);
+  });
+
+  it("verificarCuotaModelo no envuelve catálogo incompleto en ErrorCuotaNoDisponible", async () => {
+    const simulador: EjecutorComandos = {
+      ejecutarArgs: async () => ({
+        codigoSalida: 0,
+        salidaEstandar: JSON.stringify({
+          command: { data: { groups: [{ buckets: [{ id: "gemini-5h", remaining_fraction: 0.9 }] }] } },
+        }),
+        salidaError: "",
+        duracionMs: 10,
+        timeoutVencido: false,
+      }),
+      ejecutar: async () => {
+        throw new Error("No debe llamar");
+      },
+    };
+    const manager = new CuotaManager({ ejecutor: simulador, esperar: async () => {} });
+    await expect(manager.verificarCuotaModelo("gemini-3.8-flash-low")).rejects.toSatisfy(
+      (err: unknown) =>
+        !(err instanceof ErrorCuotaNoDisponible) &&
+        err instanceof Error &&
+        /Catálogo de cuota incompleto/.test(err.message),
     );
   });
 

@@ -337,6 +337,7 @@ export {
   ClaudeCodeRunner,
   construirInvocacionClaudeCode,
   FakeRunner,
+  interpolarPlantilla,
   MotivoFalloAgenteSchema,
   parsearSalidaClaudeCode,
   verificarPreflightClaudeCode,
@@ -361,6 +362,7 @@ export {
   construirEntornoSesionAgy,
   esWorktreeValido,
   LIMITE_LONGITUD_PROMPT_AGY,
+  LIMITE_SALIDA_BYTES_AGY,
   obtenerVariablesSesionAgy,
   VARIABLES_ENTORNO_AGY,
 } from "./antigravityRunner.js";
@@ -369,11 +371,14 @@ export type {
   AntigravityRunnerDeps,
 } from "./antigravityRunner.js";
 export {
+  BACKOFF_BASE_USAGE_MS,
   BucketUsoSchema,
   CuotaManager,
   DatosUsoSchema,
+  ErrorCuotaNoDisponible,
   evaluarCuota,
   GrupoUsoSchema,
+  MAX_INTENTOS_USAGE,
   obtenerBucketsParaModelo,
   parsearRespuestaUso,
   RespuestaUsageAgySchema,

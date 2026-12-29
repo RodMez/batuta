@@ -7,6 +7,7 @@ import {
   clasificarCodigoError,
   formatearError,
   presentarResultado,
+  validarRunId,
   type ResultadoCLI,
 } from "../salida.js";
 
@@ -25,6 +26,7 @@ export async function ejecutarAnswer(
   try {
     const respuesta = args.texto.join(" ").trim();
     if (respuesta.length === 0) throw new Error("Falta el texto de la respuesta.");
+    validarRunId(args.runId);
     const repoDir = resolverRepo(args.repoDir);
     const { dirBatuta, motor } = await prepararContinuacion(
       entorno,
