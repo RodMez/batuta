@@ -3,6 +3,12 @@ import { normalizarRutaDiff, type CambioArchivo } from "./diffPolicy.js";
 import { crearPayloadGate, ejecutarGates, type ResultadoGate } from "./gatesRunner.js";
 import { recortarInformeFallo } from "./informeFallo.js";
 import { fallarEjecucion } from "./motorLimites.js";
+import { ejecutarRevision } from "./motorRevision.js";
+import {
+  claveGatesFinales,
+  contarHallazgosPorSeveridad,
+  formatearSeccionRevision,
+} from "./motorRevisionHelpers.js";
 import { dirInformes, guardarProgreso, leerProgreso, rutaResumen } from "./motorRutas.js";
 import type { DependenciasMotor, ProgresoMotor, ResultadoMotor } from "./motorTipos.js";
 import { resolverDentro } from "./rutasSeguras.js";
@@ -126,9 +132,13 @@ async function ejecutarGatesFinales(
 export function textoResumen(
   progreso: ProgresoMotor,
   ahoraIso: string,
+  config?: BatutaConfig,
 ): string {
   const minutos =
     (Date.parse(ahoraIso) - Date.parse(progreso.inicioIso)) / 60000;
+  const incluirRevision =
+    config?.revision?.habilitada === true ||
+    progreso.revision?.rondaCompletada === true;
   const lineas: string[] = [
     `# Resumen de la ejecución ${progreso.runId}`,
     ``,
@@ -146,6 +156,15 @@ export function textoResumen(
       ? progreso.gatesFallidosGlobal.map((g) => `- ${g}`).join("\n")
       : "- ninguno",
     ``,
+    ...(incluirRevision
+      ? [
+          ...formatearSeccionRevision(
+            progreso.revision,
+            config?.revision?.habilitada === true,
+          ),
+          ``,
+        ]
+      : []),
     `## Uso y costo por rol`,
     ...Object.entries(progreso.usoPorRol).map(
       ([rol, u]) => `- ${rol}: ${u.llamadas} llamadas, ${u.tokens} tokens, $${u.usd.toFixed(6)}`,
@@ -172,28 +191,97 @@ export async function generarCierre(
   // los gates de fase `final` (ADR 028) antes de avanzar REVIEW→FINALIZE→DONE.
   // El resumen se escribe antes de H3 y se reescribe de forma idempotente al completar.
   if (estado.estado === "CHECKPOINT") {
-    const falloFinal = await ejecutarGatesFinales(
-      deps,
-      dirBatuta,
-      runId,
-      config,
-      progreso,
-    );
-    if (falloFinal) return falloFinal;
+    const claveActual = progreso.worktree
+      ? claveGatesFinales(progreso.worktree.ultimoCommit, config)
+      : undefined;
+    if (!claveActual || progreso.revision?.gatesFinalesClave !== claveActual) {
+      const falloFinal = await ejecutarGatesFinales(
+        deps,
+        dirBatuta,
+        runId,
+        config,
+        progreso,
+      );
+      if (falloFinal) return falloFinal;
+      if (claveActual && progreso.worktree) {
+        progreso.revision = progreso.revision ?? {
+          ronda: 1,
+          commitRevisado: progreso.worktree.ultimoCommit,
+          rondaCompletada: false,
+          resultados: [],
+        };
+        progreso.revision.gatesFinalesClave = claveActual;
+        await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+      }
+    }
+
+    if (config.revision?.habilitada === true) {
+      const resRev = await ejecutarRevision(deps, dirBatuta, runId, config, progreso);
+      if (resRev.resultado === "pausa") return resRev.retorno;
+      progreso.revision = resRev.revision;
+      const resumen = textoResumen(progreso, deps.reloj.ahoraIso(), config);
+      await deps.fs.escribirArchivo(rutaResumen(dirBatuta, runId), resumen);
+      const conteos = contarHallazgosPorSeveridad(resRev.revision.resultados);
+      await deps.store.agregar(runId, {
+        tipo: "revision_completada",
+        payload: {
+          omitida: false,
+          veredicto: resRev.revision.veredictoConsolidado,
+          informe: resRev.revision.informeRuta,
+          conteos,
+          costo_usd: resRev.usoRonda.costoUsd,
+          tokens_entrada: resRev.usoRonda.tokensEntrada,
+          tokens_salida: resRev.usoRonda.tokensSalida,
+          ...(resRev.usoRonda.modelo ? { modelo: resRev.usoRonda.modelo } : {}),
+        },
+      });
+      if (
+        config.revision.politica === "bloquear" &&
+        resRev.revision.veredictoConsolidado === "bloqueante"
+      ) {
+        return fallarEjecucion(
+          deps,
+          dirBatuta,
+          runId,
+          progreso,
+          `Revisión independiente bloqueante (${conteos.critica} crítica(s), ${conteos.alta} alta(s)). Revisa ${resRev.revision.informeRuta ?? "reports/revision-ronda-1.json"}.`,
+          undefined,
+          { revertirWorktree: false },
+        );
+      }
+      return null;
+    }
+
     await deps.store.agregar(runId, {
       tipo: "revision_completada",
-      payload: { omitida: true, motivo: "revisores automáticos no incluidos en el MVP" },
+      payload: {
+        omitida: true,
+        motivo: "revisores automáticos deshabilitados en configuración",
+      },
     });
-    await deps.store.agregar(runId, {
-      tipo: "pr_creada",
-      payload: { omitida: true, motivo: "push automático desactivado en el MVP" },
-    });
-    const resumen = textoResumen(progreso, deps.reloj.ahoraIso());
+    const resumen = textoResumen(progreso, deps.reloj.ahoraIso(), config);
     await deps.fs.escribirArchivo(rutaResumen(dirBatuta, runId), resumen);
     return null;
   }
 
   if (estado.estado === "REVIEW") {
+    if (
+      config.revision?.habilitada === true &&
+      config.revision.politica === "bloquear" &&
+      progreso.revision?.rondaCompletada === true &&
+      progreso.revision.veredictoConsolidado === "bloqueante"
+    ) {
+      const conteos = contarHallazgosPorSeveridad(progreso.revision.resultados);
+      return fallarEjecucion(
+        deps,
+        dirBatuta,
+        runId,
+        progreso,
+        `Revisión independiente bloqueante (${conteos.critica} crítica(s), ${conteos.alta} alta(s)). Revisa ${progreso.revision.informeRuta ?? "reports/revision-ronda-1.json"}.`,
+        undefined,
+        { revertirWorktree: false },
+      );
+    }
     await deps.store.agregar(runId, {
       tipo: "pr_creada",
       payload: { omitida: true, motivo: "push automático desactivado en el MVP" },
@@ -202,7 +290,7 @@ export async function generarCierre(
   }
 
   if (estado.estado === "FINALIZE") {
-    const resumen = textoResumen(progreso, deps.reloj.ahoraIso());
+    const resumen = textoResumen(progreso, deps.reloj.ahoraIso(), config);
     await deps.fs.escribirArchivo(rutaResumen(dirBatuta, runId), resumen);
     await deps.store.agregar(runId, { tipo: "ejecucion_completada" });
     await deps.notificador.notificar({
@@ -215,7 +303,7 @@ export async function generarCierre(
 
   if (estado.estado === "PLAN") {
     // Sin subtareas pendientes pero sin checkpoint: cerrar directo.
-    const resumen = textoResumen(progreso, deps.reloj.ahoraIso());
+    const resumen = textoResumen(progreso, deps.reloj.ahoraIso(), config);
     await deps.fs.escribirArchivo(rutaResumen(dirBatuta, runId), resumen);
     return null;
   }

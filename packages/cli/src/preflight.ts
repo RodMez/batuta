@@ -350,6 +350,25 @@ export async function ejecutarChequeos(
     });
   }
 
+  if (config.revision?.habilitada === true) {
+    const modeloRevisor =
+      config.alias_modelos[config.modelos.revisores]?.modelo ??
+      config.modelos.revisores;
+    const modeloMedia =
+      config.alias_modelos[config.modelos["software-engineer"].media]?.modelo ??
+      config.modelos["software-engineer"].media;
+    const modeloAlta =
+      config.alias_modelos[config.modelos["software-engineer"].alta]?.modelo ??
+      config.modelos["software-engineer"].alta;
+    if (modeloRevisor === modeloMedia || modeloRevisor === modeloAlta) {
+      chequeos.push({
+        nombre: "revisores",
+        estado: "aviso",
+        detalle: `El modelo de revisores ("${modeloRevisor}") coincide con software-engineer; se recomienda usar un modelo independiente (ver ADR 025).`,
+      });
+    }
+  }
+
   return { chequeos, config };
 }
 

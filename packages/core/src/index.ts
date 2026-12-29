@@ -27,11 +27,23 @@ export {
   ArchitectSpecOutputJsonSchema,
   ArchitectSpecOutputSchema,
   ArchitectStatusSchema,
+  calcularVeredictoEfectivo,
+  consolidarVeredictoRonda,
+  FINDING_SEVERITIES,
+  FindingSeveritySchema,
   parseAgentInput,
   parseAgentOutput,
   parseArchitectPlanOutput,
   parseArchitectSpecOutput,
+  parseReviewerOutput,
   ReportedCheckSchema,
+  REVIEW_VERDICTS,
+  REVIEWER_ROLES,
+  ReviewerOutputJsonSchema,
+  ReviewerOutputSchema,
+  ReviewerRoleSchema,
+  ReviewFindingSchema,
+  ReviewVerdictSchema,
   TIPO_ESQUEMA_SALIDA_VALUES,
 } from "./agentContract.js";
 export type {
@@ -41,12 +53,18 @@ export type {
   ArchitectPlanOutput,
   ArchitectSpecOutput,
   ArchitectStatus,
+  FindingSeverity,
   ReportedCheck,
+  ReviewerOutput,
+  ReviewerRole,
+  ReviewFinding,
+  ReviewVerdict,
   TipoEsquemaSalida,
 } from "./agentContract.js";
 export {
   BatutaConfigSchema,
   DEFAULT_NOTIFICACIONES,
+  DEFAULT_PATRONES_BD,
   DEFAULT_POLITICA_COMANDOS,
   GATE_FASE_VALUES,
   GateFaseSchema,
@@ -54,10 +72,19 @@ export {
   parseBatutaConfig,
   parseBatutaConfigYaml,
   resolverTipoRunner,
+  REVISION_POLITICAS,
+  RevisionConfigSchema,
+  RevisionPoliticaSchema,
   seleccionarGatesPorFase,
   sinGatesDeSubtarea,
 } from "./config.js";
-export type { BatutaConfig, Gate, GateFase } from "./config.js";
+export type {
+  BatutaConfig,
+  Gate,
+  GateFase,
+  RevisionConfig,
+  RevisionPolitica,
+} from "./config.js";
 export {
   MARCADOR_ENTORNO_REDACTADO,
   esReferenciaEntorno,
@@ -223,12 +250,18 @@ export type {
 export {
   compararVersiones,
   esArchivoBinario,
+  esLockfileExcluido,
+  filtrarLockfilesDeDiff,
   IDENTIDAD_BATUTA_POR_DEFECTO,
+  LIMITE_DIFF_BYTES_REVISION,
+  LIMITE_SALIDA_OBTENER_DIFF_BYTES,
+  LOCKFILES_EXCLUIDOS_DIFF,
   ModuloGitReal,
   parsearLineasAnadidasDiff,
   parsearNumstatZ,
   parsearWorktreesPorcelain,
   resolverDirectorioWorktrees,
+  truncarDiffUtf8,
   VERSION_MINIMA_GIT,
 } from "./git.js";
 export type {
@@ -236,8 +269,9 @@ export type {
   InfoWorktree,
   ModuloGit,
   OpcionesCrearWorktree,
-  OpcionesListarCambios,
   OpcionesEliminarWorktree,
+  OpcionesListarCambios,
+  OpcionesObtenerDiff,
   ResultadoCommitSubtarea,
   ResultadoLimpiezaWorktree,
   WorktreeListado,
@@ -283,23 +317,29 @@ export {
   construirPromptArchitect,
   construirPromptCortoAgy,
   construirPromptCortoArchitectAgy,
+  construirPromptCortoRevisorAgy,
+  construirPromptRevisor,
   describirSubtarea,
 } from "./motorPrompts.js";
 export type {
   RutasContextoAgy,
   RutasContextoArchitectAgy,
+  RutasContextoRevisorAgy,
 } from "./motorPrompts.js";
 export {
   asegurarExclusionBatuta,
   escribirContextoArchitectEnWorktree,
   escribirContextoEnWorktree,
+  escribirContextoRevisorEnWorktree,
   resolverRutaExcludeGit,
 } from "./motorContexto.js";
 export type {
   ContextoArchitectWorktree,
   ContextoArchivosWorktree,
+  ContextoRevisorWorktree,
   ResultadoContextoArchitect,
   ResultadoContextoArchivos,
+  ResultadoContextoRevisor,
 } from "./motorContexto.js";
 export {
   comprobarLimites,
@@ -319,6 +359,27 @@ export {
   ejecutarArchitectPlan,
   ejecutarArchitectSpec,
 } from "./motorArchitect.js";
+export {
+  esRutaRelativaSegura,
+  filtrarCambiosReales,
+  huellaCambios,
+} from "./motorSoloLectura.js";
+export {
+  calcularUsoRonda,
+  claveGatesFinales,
+  contarHallazgosPorSeveridad,
+  formatearSeccionRevision,
+  resumirCambiosSinDiff,
+  tieneCambiosDeBd,
+} from "./motorRevisionHelpers.js";
+export type { UsoTotalRevision } from "./motorRevisionHelpers.js";
+export { ejecutarRevision } from "./motorRevision.js";
+export type { ResultadoEjecucionRevision } from "./motorRevision.js";
+export type {
+  ConteoHallazgos,
+  ProgresoRevision,
+  ResultadoRevisorPersistido,
+} from "./motorTipos.js";
 export {
   decidirRolReintento,
   ejecutarSubtarea,
@@ -349,7 +410,9 @@ export {
   FakeRunner,
   interpolarPlantilla,
   MotivoFalloAgenteSchema,
+  obtenerJsonSchemaSalida,
   parsearSalidaClaudeCode,
+  validarSalidaSegunTipo,
   verificarPreflightClaudeCode,
 } from "./agentRunner.js";
 export type {

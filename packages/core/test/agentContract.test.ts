@@ -8,10 +8,18 @@ import {
   ArchitectPlanOutputSchema,
   ArchitectSpecOutputJsonSchema,
   ArchitectSpecOutputSchema,
+  calcularVeredictoEfectivo,
+  consolidarVeredictoRonda,
+  FINDING_SEVERITIES,
   parseAgentInput,
   parseAgentOutput,
   parseArchitectPlanOutput,
   parseArchitectSpecOutput,
+  parseReviewerOutput,
+  REVIEW_VERDICTS,
+  REVIEWER_ROLES,
+  ReviewerOutputJsonSchema,
+  ReviewerOutputSchema,
 } from "../src/index.js";
 
 const INPUT_VALIDA = {
@@ -228,5 +236,147 @@ describe("contratos estructurados de architect (Hito 8 / ADR 026)", () => {
         blocking_question: "",
       }),
     ).toThrow(/archivos/i);
+  });
+});
+
+describe("contrato estructurado de revisores (Hito 12)", () => {
+  it("expone roles, veredictos, severidades y JSON Schema válido en Zod v4", () => {
+    expect(REVIEWER_ROLES).toEqual([
+      "code-reviewer",
+      "security-reviewer",
+      "database-reviewer",
+    ]);
+    expect(REVIEW_VERDICTS).toEqual([
+      "aprobado",
+      "cambios_requeridos",
+      "bloqueante",
+    ]);
+    expect(FINDING_SEVERITIES).toEqual([
+      "critica",
+      "alta",
+      "media",
+      "baja",
+      "info",
+    ]);
+    expect(ReviewerOutputSchema).toBeDefined();
+    const jsonSchema = ReviewerOutputJsonSchema as {
+      required?: unknown;
+      properties?: Record<string, { enum?: unknown } | undefined>;
+    };
+    expect(jsonSchema.required).toEqual(
+      expect.arrayContaining(["veredicto", "resumen"]),
+    );
+    expect(jsonSchema.properties?.["veredicto"]?.enum).toEqual([
+      "aprobado",
+      "cambios_requeridos",
+      "bloqueante",
+    ]);
+  });
+
+  it("valida salidas correctas y aplica coherencia en superRefine", () => {
+    const ok = parseReviewerOutput({
+      veredicto: "aprobado",
+      resumen: "Sin problemas relevantes.",
+    });
+    expect(ok.hallazgos).toEqual([]);
+
+    const conHallazgo = parseReviewerOutput({
+      veredicto: "bloqueante",
+      resumen: "Inyección SQL detectada.",
+      hallazgos: [
+        {
+          severidad: "critica",
+          archivo: "src/db.ts",
+          linea: 42,
+          titulo: "Consulta sin parametrizar",
+          descripcion: "Concatena entrada del usuario en SQL.",
+          sugerencia: "Usar parámetros enlazados.",
+        },
+      ],
+    });
+    expect(conHallazgo.hallazgos[0]?.linea).toBe(42);
+
+    expect(() =>
+      parseReviewerOutput({
+        veredicto: "aprobado",
+        resumen: "Todo bien",
+        hallazgos: [
+          {
+            severidad: "alta",
+            archivo: "src/a.ts",
+            titulo: "Validación faltante",
+            descripcion: "No valida parámetro.",
+          },
+        ],
+      }),
+    ).toThrow(/veredicto/i);
+
+    expect(() =>
+      parseReviewerOutput({
+        veredicto: "bloqueante",
+        resumen: "Bloqueado sin detalle",
+        hallazgos: [],
+      }),
+    ).toThrow(/hallazgos/i);
+
+    expect(() =>
+      parseReviewerOutput({
+        veredicto: "aprobado",
+        resumen: "Campo extra",
+        extra: true,
+      }),
+    ).toThrow(/extra/);
+  });
+
+  it("calcula el veredicto efectivo y consolida una ronda de forma determinista", () => {
+    expect(
+      calcularVeredictoEfectivo({
+        veredicto: "cambios_requeridos",
+        hallazgos: [
+          {
+            severidad: "critica",
+            archivo: "src/auth.ts",
+            titulo: "Bypass auth",
+            descripcion: "Omite verificación.",
+          },
+        ],
+      }),
+    ).toBe("bloqueante");
+
+    expect(
+      calcularVeredictoEfectivo({
+        veredicto: "aprobado",
+        hallazgos: [
+          {
+            severidad: "alta",
+            archivo: "src/api.ts",
+            titulo: "Sin límite",
+            descripcion: "Sin rate limit.",
+          },
+        ],
+      }),
+    ).toBe("cambios_requeridos");
+
+    expect(
+      calcularVeredictoEfectivo({
+        veredicto: "bloqueante",
+        hallazgos: [
+          {
+            severidad: "media",
+            archivo: "src/api.ts",
+            titulo: "Riesgo",
+            descripcion: "Detalle.",
+          },
+        ],
+      }),
+    ).toBe("bloqueante");
+
+    expect(consolidarVeredictoRonda([])).toBe("aprobado");
+    expect(consolidarVeredictoRonda(["aprobado", "cambios_requeridos"])).toBe(
+      "cambios_requeridos",
+    );
+    expect(
+      consolidarVeredictoRonda(["aprobado", "bloqueante", "cambios_requeridos"]),
+    ).toBe("bloqueante");
   });
 });

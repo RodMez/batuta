@@ -6,8 +6,11 @@ import {
   EjecutorComandosReal,
   ModuloGitReal,
   construirPromptCortoArchitectAgy,
+  construirPromptCortoRevisorAgy,
+  construirPromptRevisor,
   escribirContextoArchitectEnWorktree,
   escribirContextoEnWorktree,
+  escribirContextoRevisorEnWorktree,
   sistemaArchivosNode,
 } from "../src/index.js";
 import { SistemaArchivosMemoria } from "./helpers.js";
@@ -234,5 +237,57 @@ describe("exclusión de .batuta en worktrees (C-02, C-11)", () => {
         subtarea: SUBTAREA,
       }),
     ).rejects.toThrow(/enlace simbólico|junction/i);
+  });
+
+  it("Hito 12: escribe contexto de revisor, borra obsoletos y arma prompts largo y corto (<500 chars)", async () => {
+    const fs = new SistemaArchivosMemoria();
+    const wt = resolve("wt-rev");
+    await fs.crearDir(join(wt, ".batuta", "contexto"));
+    await fs.escribirArchivo(join(wt, ".batuta", "contexto", "brief.md"), "viejo");
+    await fs.escribirArchivo(join(wt, ".batuta", "contexto", "plan.json"), "{}");
+
+    const r1 = await escribirContextoRevisorEnWorktree(fs, wt, {
+      spec: "# Spec",
+      diff: "diff --git a/src/a.ts b/src/a.ts\r\n+const a = 1;\r\n",
+      archivosModificados: ["src/a.ts", "package-lock.json (lockfile excluido del patch)"],
+      reglasRepo: "# Reglas",
+      feedback: "veredicto inválido",
+    });
+    expect(fs.verArchivo(join(r1.dirContexto, "brief.md"))).toBeUndefined();
+    expect(fs.verArchivo(join(r1.dirContexto, "plan.json"))).toBeUndefined();
+    expect(fs.verArchivo(join(r1.dirContexto, "diff.patch"))).not.toContain("\r");
+    expect(fs.verArchivo(join(r1.dirContexto, "archivos-modificados.txt"))).toContain("package-lock.json");
+    expect(fs.verArchivo(join(r1.dirContexto, "feedback.md"))).toContain("veredicto inválido");
+
+    const promptCorto = construirPromptCortoRevisorAgy("security-reviewer", {
+      specRel: r1.specRutaRel,
+      diffRel: r1.diffRutaRel,
+      archivosRel: r1.archivosRutaRel,
+      reglasRepoRel: r1.reglasRepoRutaRel,
+      feedbackRel: r1.feedbackRutaRel,
+    });
+    expect(promptCorto.length).toBeLessThan(500);
+    expect(promptCorto).toContain("SOLO LECTURA");
+    expect(promptCorto).toContain(".batuta/contexto/diff.patch");
+    expect(promptCorto).toContain(".batuta/contexto/feedback.md");
+
+    const promptLargo = await construirPromptRevisor("code-reviewer", {
+      spec: "# Spec",
+      reglasRepo: "# Reglas",
+      archivosModificados: ["src/a.ts"],
+      diff: "+export const a = 1;\n",
+      feedback: "corrige JSON",
+    });
+    expect(promptLargo).toContain("Code Reviewer");
+    expect(promptLargo).toContain("+export const a = 1;");
+    expect(promptLargo).toContain("corrige JSON");
+
+    await escribirContextoRevisorEnWorktree(fs, wt, {
+      spec: "# Spec 2",
+      diff: "+x\n",
+      archivosModificados: ["src/a.ts"],
+    });
+    expect(fs.verArchivo(join(r1.dirContexto, "feedback.md"))).toBeUndefined();
+    expect(fs.verArchivo(join(r1.dirContexto, "AGENTS.md"))).toBeUndefined();
   });
 });

@@ -1,4 +1,10 @@
-import type { AgentRole } from "./agentContract.js";
+import type {
+  AgentRole,
+  FindingSeverity,
+  ReviewFinding,
+  ReviewerRole,
+  ReviewVerdict,
+} from "./agentContract.js";
 import type { AgentRunner } from "./agentRunner.js";
 import type { BatutaConfig } from "./config.js";
 import type { EjecutorComandos } from "./commandRunner.js";
@@ -93,6 +99,8 @@ export interface ProgresoMotor {
     retomarEn?: import("./state.js").RunStatus;
   };
   pausaCuota?: { resetTime?: string | null; bucketIds?: string[]; modelo?: string; retomarEn?: import("./state.js").RunStatus };
+  /** Estado persistido de gates finales y revisores independientes (Hito 12). */
+  revision?: ProgresoRevision;
   /** Referencia al `batuta.yaml` origen y su SHA-256 si `entorno_gates` contenía literales redactados. */
   configOrigen?: { ruta: string; hash: string };
   worktree: {
@@ -102,6 +110,39 @@ export interface ProgresoMotor {
     ultimoCommit: string;
   } | null;
 }
+
+/** Resultado persistido de un revisor individual en `motor.json` (Hito 12). */
+export interface ResultadoRevisorPersistido {
+  rol: ReviewerRole;
+  estado: "completado" | "omitido";
+  motivo?: string;
+  modelo?: string;
+  veredictoDeclarado?: ReviewVerdict;
+  veredictoEfectivo?: ReviewVerdict;
+  resumen?: string;
+  hallazgos?: ReviewFinding[];
+  tokensEntrada: number;
+  tokensSalida: number;
+  usd: number;
+  usdDesconocido?: boolean;
+  duracionMs: number;
+  intentos: number;
+  rutaLog?: string;
+}
+
+/** Progreso persistido de la fase de revisión independiente (`CHECKPOINT → REVIEW`). */
+export interface ProgresoRevision {
+  gatesFinalesClave?: string;
+  ronda: number;
+  commitRevisado: string;
+  rondaCompletada: boolean;
+  resultados: ResultadoRevisorPersistido[];
+  veredictoConsolidado?: ReviewVerdict;
+  informeRuta?: string;
+}
+
+/** Resumen de conteos de hallazgos por severidad. */
+export type ConteoHallazgos = Record<FindingSeverity, number>;
 
 /** Paso siguiente puro (pauta del planificador): decisión sin efectos. */
 export type PasoSiguiente =

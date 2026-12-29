@@ -12,6 +12,8 @@ import {
   ArchitectPlanOutputSchema,
   ArchitectSpecOutputJsonSchema,
   ArchitectSpecOutputSchema,
+  ReviewerOutputJsonSchema,
+  ReviewerOutputSchema,
   TipoEsquemaSalida,
 } from "./agentContract.js";
 import {
@@ -108,6 +110,7 @@ export function obtenerJsonSchemaSalida(
 ): unknown {
   if (tipo === "architect_spec") return ArchitectSpecOutputJsonSchema;
   if (tipo === "architect_plan") return ArchitectPlanOutputJsonSchema;
+  if (tipo === "reviewer") return ReviewerOutputJsonSchema;
   return AgentOutputJsonSchema;
 }
 
@@ -125,6 +128,11 @@ export function validarSalidaSegunTipo(
   }
   if (tipo === "architect_plan") {
     const r = ArchitectPlanOutputSchema.safeParse(valor);
+    if (!r.success) return { ok: false, error: formatZodError(r.error) };
+    return { ok: true, agentOutput: null, structuredOutput: r.data };
+  }
+  if (tipo === "reviewer") {
+    const r = ReviewerOutputSchema.safeParse(valor);
     if (!r.success) return { ok: false, error: formatZodError(r.error) };
     return { ok: true, agentOutput: null, structuredOutput: r.data };
   }
