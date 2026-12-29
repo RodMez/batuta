@@ -359,13 +359,15 @@ export {
 } from "./rutasSeguras.js";
 export {
   AntigravityRunner,
-  construirEntornoSesionAgy,
   esWorktreeValido,
   LIMITE_LONGITUD_PROMPT_AGY,
   LIMITE_SALIDA_BYTES_AGY,
+} from "./antigravityRunner.js";
+export {
+  construirEntornoSesionAgy,
   obtenerVariablesSesionAgy,
   VARIABLES_ENTORNO_AGY,
-} from "./antigravityRunner.js";
+} from "./entornoAgy.js";
 export type {
   AntigravityRunnerConfig,
   AntigravityRunnerDeps,

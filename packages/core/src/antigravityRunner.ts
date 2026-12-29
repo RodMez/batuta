@@ -30,47 +30,23 @@ import {
   EvaluacionCuota,
 } from "./cuotaManager.js";
 import { ofuscarSecretos } from "./diffPolicy.js";
+import {
+  construirEntornoSesionAgy,
+  obtenerVariablesSesionAgy,
+  VARIABLES_ENTORNO_AGY,
+} from "./entornoAgy.js";
+
+export {
+  construirEntornoSesionAgy,
+  obtenerVariablesSesionAgy,
+  VARIABLES_ENTORNO_AGY,
+};
 
 /** Límite de seguridad de longitud para el prompt pasado por -p (evita límite de ~32k en Windows). */
 export const LIMITE_LONGITUD_PROMPT_AGY = 4000;
 
 /** Límite máximo de salida (stdout/stderr) para invocaciones de `agy` (16 MiB). */
 export const LIMITE_SALIDA_BYTES_AGY = 16 * 1024 * 1024;
-
-/**
- * Devuelve las variables de sesión requeridas por agy según la plataforma del SO (ADR 021, Decisión 4).
- * - En Windows ('win32'): USERPROFILE, APPDATA, LOCALAPPDATA
- * - En Linux / macOS: HOME
- */
-export function obtenerVariablesSesionAgy(
-  plataforma: NodeJS.Platform = process.platform,
-): readonly string[] {
-  if (plataforma === "win32") {
-    return ["USERPROFILE", "APPDATA", "LOCALAPPDATA"];
-  }
-  return ["HOME"];
-}
-
-/** @deprecated Constante legada fijada a win32; usa obtenerVariablesSesionAgy(plataforma). */
-export const VARIABLES_ENTORNO_AGY: readonly string[] = obtenerVariablesSesionAgy("win32");
-
-/**
- * Construye el entorno mínimo de sesión OAuth para `agy`
- * copiando desde envOrigen las variables de obtenerVariablesSesionAgy.
- */
-export function construirEntornoSesionAgy(
-  plataforma: NodeJS.Platform = process.platform,
-  envOrigen: NodeJS.ProcessEnv = process.env,
-): Record<string, string> {
-  const entorno: Record<string, string> = {};
-  for (const clave of obtenerVariablesSesionAgy(plataforma)) {
-    const valor = envOrigen[clave];
-    if (valor !== undefined) {
-      entorno[clave] = valor;
-    }
-  }
-  return entorno;
-}
 
 /** Configuración inyectable para AntigravityRunner. */
 export interface AntigravityRunnerConfig {
