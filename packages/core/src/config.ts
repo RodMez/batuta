@@ -60,15 +60,24 @@ export const AprobacionesSchema = z.strictObject({
   H3_merge: z.boolean(),
 });
 
+export const GATE_FASE_VALUES = ["subtarea", "final", "ambas"] as const;
+
+export const GateFaseSchema = z.enum(GATE_FASE_VALUES);
+
+export type GateFase = z.infer<typeof GateFaseSchema>;
+
 /**
  * Gate de verificación (secciones 3.5, 7 y 18). Forma canónica de objeto
  * con nombre, comando y timeout; la lista de cadenas de la sección 7
  * se considera una abreviatura documental y no se acepta como config.
+ * `fase` es opcional (ADR 028): omitida equivale a `"subtarea"` para
+ * preservar el comportamiento histórico sin duplicar gates existentes.
  */
 export const GateSchema = z.strictObject({
   nombre: z.string().min(1),
   comando: z.string().min(1),
   timeout_seg: z.number().positive(),
+  fase: GateFaseSchema.optional(),
 });
 
 export const NIVEL_COMANDO_VALUES = [
@@ -366,4 +375,24 @@ export function resolverTipoRunner(config: BatutaConfig): RunnerTipo {
     return config.runner.tipo;
   }
   return config.ejecutor;
+}
+
+/**
+ * Selecciona los gates que aplican a una fase concreta (`subtarea` o `final`).
+ * Un gate sin `fase` explícita equivale a `"subtarea"` (retrocompatible y sin
+ * duplicar gates pesados en configuraciones existentes, ADR 028).
+ */
+export function seleccionarGatesPorFase(
+  gates: readonly Gate[],
+  fase: "subtarea" | "final",
+): Gate[] {
+  return gates.filter((gate) => {
+    const efectiva: GateFase = gate.fase ?? "subtarea";
+    return efectiva === "ambas" || efectiva === fase;
+  });
+}
+
+/** Indica si la configuración no ejecuta ningún gate por subtarea (todos `"final"`). */
+export function sinGatesDeSubtarea(gates: readonly Gate[]): boolean {
+  return seleccionarGatesPorFase(gates, "subtarea").length === 0;
 }

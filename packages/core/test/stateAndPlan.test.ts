@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  detectarPlanSobreparticionado,
   parsePlan,
   parseRunState,
   PlanSchema,
@@ -187,5 +188,32 @@ describe("plan (CA-1)", () => {
         ],
       }),
     ).toThrow(/archivos/i);
+  });
+
+  it("detecta sobre-partición cuando varias subtareas repiten el mismo archivo", () => {
+    const limpio = parsePlan({
+      subtareas: [
+        { id: "T1", titulo: "A", archivos: ["src/a.ts"], criterios: ["c1"], complejidad: "baja" },
+        { id: "T2", titulo: "B", archivos: ["src/b.ts"], criterios: ["c2"], complejidad: "baja" },
+      ],
+    });
+    expect(detectarPlanSobreparticionado(limpio)).toEqual({
+      sobreparticionado: false,
+      archivosCompartidos: [],
+    });
+
+    const sobrepartido = parsePlan({
+      subtareas: [
+        { id: "T1", titulo: "A", archivos: ["./tests/api-audit.test.ts"], criterios: ["c1"], complejidad: "baja" },
+        { id: "T2", titulo: "B", archivos: ["tests\\api-audit.test.ts"], criterios: ["c2"], complejidad: "baja" },
+        { id: "T3", titulo: "C", archivos: ["tests/api-audit.test.ts"], criterios: ["c3"], complejidad: "baja" },
+      ],
+    });
+    expect(detectarPlanSobreparticionado(sobrepartido)).toEqual({
+      sobreparticionado: true,
+      archivosCompartidos: [
+        { archivo: "tests/api-audit.test.ts", subtareas: ["T1", "T2", "T3"] },
+      ],
+    });
   });
 });

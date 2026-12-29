@@ -273,7 +273,14 @@ export function applyEvent(estado: RunState, evento: BatutaEvent): RunState {
       };
     }
     case "gate_ejecutado": {
-      if (estado.estado !== "VERIFY") throw imposible(evento, estado, "Los gates se ejecutan en VERIFY.");
+      const esGateFinal = estado.estado === "CHECKPOINT" && evento.paso === "FINAL";
+      if (estado.estado !== "VERIFY" && !esGateFinal) {
+        throw imposible(
+          evento,
+          estado,
+          "Los gates se ejecutan en VERIFY (o en CHECKPOINT con paso FINAL).",
+        );
+      }
       return base;
     }
     case "reintento_programado": {

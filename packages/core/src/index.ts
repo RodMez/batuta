@@ -46,12 +46,24 @@ export type {
 } from "./agentContract.js";
 export {
   BatutaConfigSchema,
+  GATE_FASE_VALUES,
+  GateFaseSchema,
   loadBatutaConfig,
   parseBatutaConfig,
   parseBatutaConfigYaml,
   resolverTipoRunner,
+  seleccionarGatesPorFase,
+  sinGatesDeSubtarea,
 } from "./config.js";
-export type { BatutaConfig, Gate } from "./config.js";
+export type { BatutaConfig, Gate, GateFase } from "./config.js";
+export {
+  MARCADOR_ENTORNO_REDACTADO,
+  esReferenciaEntorno,
+  redactarEntornoGates,
+  resolverEntornoGates,
+  sanitizarConfigPersistida,
+  tieneValoresRedactados,
+} from "./entornoGates.js";
 export {
   CheckpointSchema,
   indiceDeCheckpoint,
@@ -92,12 +104,13 @@ export {
 export type { BatutaEvent, EventType } from "./events.js";
 export {
   PlanSchema,
+  detectarPlanSobreparticionado,
   parsePlan,
   SubtaskSchema,
   TaskComplexitySchema,
   TASK_COMPLEXITIES,
 } from "./plan.js";
-export type { Plan, Subtask, TaskComplexity } from "./plan.js";
+export type { DiagnosticoSobreparticion, Plan, Subtask, TaskComplexity } from "./plan.js";
 export {
   AgenteCompletadoPayloadSchema,
   AprobacionPayloadSchema,

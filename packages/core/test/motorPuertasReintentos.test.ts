@@ -492,4 +492,85 @@ describe("motor puertas y reintentos", () => {
     expect((await store.estado(runId)).estado).toBe("DONE");
     await limpiarWorktree(base, dirBatuta, runId);
   }, 90000);
+
+  it("conserva motivoFallo completo (sin truncar a 300) y emite politica-diff-post-gates al pasar", async () => {
+    const { base, repoDir } = await crearRepo();
+    const runnerOk = new RunnerGuionado(async (_n, _input, contexto) => {
+      await writeFile(join(contexto.directorioTrabajo, "a.txt"), "ok\n", "utf8");
+      return resultadoExito("hecho", ["a.txt"]);
+    });
+    const { motor: motorOk, dirBatuta: dirOk } = crearMotor(base, runnerOk);
+    const configOk = configBase();
+    configOk.proyecto = repoDir;
+    const resOk = await motorOk.iniciar({
+      config: configOk,
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "R",
+      directorioRepo: repoDir,
+      dirBatuta: dirOk,
+    });
+    expect(resOk.resultado).toBe("terminada");
+    const eventosOk = (
+      await readFile(join(dirOk, "runs", resOk.runId, "events.jsonl"), "utf8")
+    )
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l) as { tipo: string; payload: Record<string, unknown> });
+    const postPass = eventosOk.find(
+      (e) =>
+        e.tipo === "gate_ejecutado" &&
+        e.payload["nombre"] === "politica-diff-post-gates" &&
+        e.payload["resultado"] === "pasa",
+    );
+    expect(postPass).toBeDefined();
+    expect(postPass?.payload["codigo_salida"]).toBe(0);
+    await limpiarWorktree(base, dirOk, resOk.runId);
+
+    const detalleLargo = `${"X".repeat(340)} CAUSA_RAIZ_NEXT_ENV`;
+    const runnerFail = new RunnerGuionado(async () => ({
+      exito: true,
+      output: {
+        status: "FAILED",
+        summary: detalleLargo,
+        files_modified: [],
+        reported_checks: [],
+        continuation_notes: "",
+        blocking_question: "",
+      },
+      motivoFallo: null,
+      uso: { tokensEntrada: 10, tokensSalida: 10, turnos: 1 },
+      costoEstimado: { montoUsd: 0.001, desconocido: false },
+      modeloEfectivo: "fake",
+      duracionMs: 10,
+      rutaLog: "",
+      reintentos: 0,
+    }));
+    const { motor: motorFail, dirBatuta: dirFail } = crearMotor(base, runnerFail);
+    const configFail = configBase({
+      limites: { ...configBase().limites, intentos_por_subtarea: 1 },
+    });
+    configFail.proyecto = repoDir;
+    const resFail = await motorFail.iniciar({
+      config: configFail,
+      specContenido: "# spec\n",
+      planContenido: PLAN_UNA,
+      reglasRepo: "R",
+      directorioRepo: repoDir,
+      dirBatuta: dirFail,
+    });
+    expect(resFail.resultado).toBe("fallida");
+    if (resFail.resultado === "fallida") {
+      expect(resFail.motivo).toContain("CAUSA_RAIZ_NEXT_ENV");
+    }
+    const eventosFail = (
+      await readFile(join(dirFail, "runs", resFail.runId, "events.jsonl"), "utf8")
+    )
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l) as { tipo: string; payload: Record<string, unknown> });
+    const evFallo = eventosFail.find((e) => e.tipo === "ejecucion_fallida");
+    expect(String(evFallo?.payload["motivo"])).toContain("CAUSA_RAIZ_NEXT_ENV");
+    await limpiarWorktree(base, dirFail, resFail.runId);
+  }, 90000);
 });

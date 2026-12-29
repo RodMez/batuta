@@ -1,5 +1,11 @@
-import { join } from "node:path";
-import type { BatutaConfig } from "./config.js";
+import { join, resolve } from "node:path";
+import { parseBatutaConfigYaml, sinGatesDeSubtarea, type BatutaConfig } from "./config.js";
+import {
+  redactarEntornoGates,
+  resolverEntornoGates,
+  sanitizarConfigPersistida,
+  tieneValoresRedactados,
+} from "./entornoGates.js";
 import { parsePlan } from "./plan.js";
 import { dirRun } from "./runStore.js";
 import { sanitizarSalidaPersistida } from "./salidaSegura.js";
@@ -35,6 +41,7 @@ import { hashContenido } from "./motorTipos.js";
 import type {
   DependenciasMotor,
   OpcionesIniciar,
+  ProgresoMotor,
   ResultadoMotor,
 } from "./motorTipos.js";
 import type { Puerta } from "./state.js";
@@ -78,7 +85,7 @@ export class MotorFlujo {
       runId = await this.deps.store.iniciarEjecucion();
       await this.deps.fs.escribirArchivo(
         rutaConfig(dirBatuta, runId),
-        JSON.stringify(opciones.config, null, 2),
+        JSON.stringify(sanitizarConfigPersistida(opciones.config), null, 2),
       );
       await this.deps.fs.escribirArchivo(
         rutaBrief(dirBatuta, runId),
@@ -99,7 +106,7 @@ export class MotorFlujo {
       runId = await this.deps.store.iniciarEjecucion();
       await this.deps.fs.escribirArchivo(
         rutaConfig(dirBatuta, runId),
-        JSON.stringify(opciones.config, null, 2),
+        JSON.stringify(sanitizarConfigPersistida(opciones.config), null, 2),
       );
       await this.deps.fs.escribirArchivo(
         rutaSpec(dirBatuta, runId),
@@ -117,6 +124,14 @@ export class MotorFlujo {
       const planTexto = await this.deps.fs.leerArchivo(rutaPlan(dirBatuta, runId));
       const planHash = hashContenido(planTexto);
       progreso = progresoInicial(runId, plan, specHash, planHash, ahora);
+    }
+    if (
+      opciones.configOrigenPath &&
+      tieneValoresRedactados(redactarEntornoGates(opciones.config.entorno_gates))
+    ) {
+      const rutaAbs = resolve(opciones.configOrigenPath);
+      const textoOrigen = await this.deps.fs.leerArchivo(rutaAbs);
+      progreso.configOrigen = { ruta: rutaAbs, hash: hashContenido(textoOrigen) };
     }
     await guardarProgreso(this.deps.fs, dirBatuta, runId, progreso);
 
@@ -191,7 +206,46 @@ export class MotorFlujo {
       return { resultado: "fallida", runId, motivo: progreso.motivoFallo };
     }
 
+    if (sinGatesDeSubtarea(opciones.config.gates)) {
+      await this.deps.store.agregar(runId, {
+        tipo: "advertencia",
+        payload: {
+          aviso: "sin_gates_subtarea",
+          mensaje:
+            "Ningún gate está configurado para fase 'subtarea' o 'ambas': los gates solo se ejecutarán al final antes de H3.",
+        },
+      });
+    }
+
     return this.continuarCon(dirBatuta, runId);
+  }
+
+  private async resolverConfigConEntorno(
+    config: BatutaConfig,
+    progreso: ProgresoMotor,
+  ): Promise<BatutaConfig> {
+    let entornoBase = config.entorno_gates;
+    if (tieneValoresRedactados(entornoBase)) {
+      if (!progreso.configOrigen) {
+        throw new Error(
+          "entorno_gates contiene valores redactados sin configOrigen registrado; usa referencias ${VAR} en batuta.yaml o inicia mediante la CLI.",
+        );
+      }
+      const texto = await this.deps.fs.leerArchivo(progreso.configOrigen.ruta);
+      if (hashContenido(texto) !== progreso.configOrigen.hash) {
+        throw new Error(
+          `El archivo de configuración origen "${progreso.configOrigen.ruta}" cambió desde el inicio de la ejecución (integridad de entorno_gates).`,
+        );
+      }
+      entornoBase = parseBatutaConfigYaml(texto).entorno_gates;
+    }
+    const { resuelto, faltantes } = resolverEntornoGates(entornoBase);
+    if (faltantes.length > 0) {
+      throw new Error(
+        `Faltan variables de entorno requeridas por entorno_gates: ${faltantes.join(", ")}`,
+      );
+    }
+    return { ...config, entorno_gates: resuelto };
   }
 
   private async ejecutarPreparacion(
@@ -201,12 +255,22 @@ export class MotorFlujo {
     rutaWorktree: string,
   ): Promise<{ comando: string; codigoSalida: number | null; detalle: string } | null> {
     if (config.preparacion.length === 0) return null;
+    const { resuelto: entornoResuelto, faltantes } = resolverEntornoGates(
+      config.entorno_gates,
+    );
+    if (faltantes.length > 0) {
+      return {
+        comando: "entorno_gates",
+        codigoSalida: null,
+        detalle: `Faltan variables de entorno requeridas por entorno_gates: ${faltantes.join(", ")}`,
+      };
+    }
     const lineas: string[] = [];
     for (const comando of config.preparacion) {
       const res = await this.deps.ejecutor.ejecutar(comando, {
         cwd: rutaWorktree,
         timeoutMs: config.limites.timeout_preparacion_seg * 1000,
-        entornoExtra: config.entorno_gates,
+        entornoExtra: entornoResuelto,
         shell: true,
       });
       const stdoutSano = sanitizarSalidaPersistida(res.salidaEstandar);
@@ -354,18 +418,31 @@ export class MotorFlujo {
           break;
         }
         case "ejecutar-subtarea": {
+          const configEfectiva = await this.resolverConfigConEntorno(
+            config,
+            progreso,
+          );
           const salida = await ejecutarSubtarea(
             this.deps,
             dirBatuta,
             runId,
-            config,
+            configEfectiva,
             paso.indice,
           );
           if (salida) return salida;
           break;
         }
         case "generar-cierre": {
-          const salida = await generarCierre(this.deps, dirBatuta, runId, config);
+          const configEfectiva = await this.resolverConfigConEntorno(
+            config,
+            progreso,
+          );
+          const salida = await generarCierre(
+            this.deps,
+            dirBatuta,
+            runId,
+            configEfectiva,
+          );
           if (salida) return salida;
           break;
         }

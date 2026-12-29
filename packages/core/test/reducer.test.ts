@@ -268,4 +268,24 @@ describe("reductor puro (CA-3, CA-4)", () => {
     expect(trasEntrada.presupuesto_acumulado_usd).toBe(0.2);
     expect(trasEntrada.modelo_activo).toBe("m-pregunta");
   });
+
+  it("permite gate_ejecutado en CHECKPOINT solo con paso FINAL (ADR 028)", () => {
+    const enCheckpoint = rebuildState([
+      oportunidad(),
+      evento("spec_creada"),
+      evento("plan_creado"),
+      evento("subtarea_iniciada"),
+      evento("agente_completado", { payload: { costo_usd: 0.01, modelo: "m" } }),
+      evento("checkpoint_creado"),
+    ]);
+    expect(enCheckpoint.estado).toBe("CHECKPOINT");
+    const trasGateFinal = applyEvent(
+      enCheckpoint,
+      evento("gate_ejecutado", { paso: "FINAL" }),
+    );
+    expect(trasGateFinal.estado).toBe("CHECKPOINT");
+    expect(() =>
+      applyEvent(enCheckpoint, evento("gate_ejecutado", { paso: "SUB-01" })),
+    ).toThrow(/CHECKPOINT/);
+  });
 });

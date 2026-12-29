@@ -73,15 +73,19 @@ gates:
   - nombre: lint
     comando: "npm run lint"
     timeout_seg: 90
+    fase: "subtarea"
   - nombre: tipos
     comando: "npm run typecheck"
     timeout_seg: 90
+    fase: "subtarea"
   - nombre: cobertura
     comando: "npm run test:coverage"
     timeout_seg: 180
+    fase: "final"
   - nombre: build
     comando: "npm run build"
     timeout_seg: 300
+    fase: "final"
 
 rutas_prohibidas:
   - ".env*"

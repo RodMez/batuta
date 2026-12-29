@@ -66,3 +66,41 @@ export function parsePlan(data: unknown): Plan {
   }
   return result.data;
 }
+
+/** Resultado puro de detección de sobre-partición de archivos en un plan. */
+export interface DiagnosticoSobreparticion {
+  sobreparticionado: boolean;
+  archivosCompartidos: Array<{ archivo: string; subtareas: string[] }>;
+}
+
+/**
+ * Detecta subtareas distintas que repiten el mismo archivo (señal típica de
+ * sobre-partición de un archivo pequeño que multiplica llamadas y gates).
+ */
+export function detectarPlanSobreparticionado(
+  plan: Plan,
+): DiagnosticoSobreparticion {
+  const mapa = new Map<string, string[]>();
+  for (const subtarea of plan.subtareas) {
+    const vistos = new Set<string>();
+    for (const ruta of subtarea.archivos) {
+      const normalizada = ruta.replace(/\\/g, "/").replace(/^\.\//, "");
+      if (vistos.has(normalizada)) continue;
+      vistos.add(normalizada);
+      const lista = mapa.get(normalizada) ?? [];
+      lista.push(subtarea.id);
+      mapa.set(normalizada, lista);
+    }
+  }
+  const archivosCompartidos: Array<{ archivo: string; subtareas: string[] }> = [];
+  for (const [archivo, subtareas] of mapa.entries()) {
+    if (subtareas.length >= 2) {
+      archivosCompartidos.push({ archivo, subtareas });
+    }
+  }
+  return {
+    sobreparticionado:
+      plan.subtareas.length >= 2 && archivosCompartidos.length > 0,
+    archivosCompartidos,
+  };
+}

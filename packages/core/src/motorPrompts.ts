@@ -110,7 +110,7 @@ export async function construirPromptArchitect(
   const tarea =
     fase === "spec"
       ? `Generar spec.md en el campo spec_markdown a partir del brief:\n\n${datos.brief}`
-      : `Generar plan.json en el campo plan a partir de la spec aprobada y del brief.\nReglas obligatorias del plan: cada id cumple ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ y archivos tiene al menos 1 ruta.\n\nBrief:\n${datos.brief}`;
+      : `Generar plan.json en el campo plan a partir de la spec aprobada y del brief.\nReglas obligatorias del plan: cada id cumple ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ y archivos tiene al menos 1 ruta.\nGranularidad: no dividas un mismo archivo pequeño (< ~250–300 líneas) en múltiples subtareas; agrupa los tests del mismo módulo o endpoint en una sola subtarea para evitar rondas redundantes de gates.\n\nBrief:\n${datos.brief}`;
   let prompt = await cargarPlantillaPrompt("architect", {
     subtarea: tarea,
     spec: datos.spec ?? "Aún no existe spec.md: debes generarla desde el brief.",
@@ -137,7 +137,7 @@ export function construirPromptCortoArchitectAgy(
   const objetivo =
     fase === "spec"
       ? "Lee el brief y devuelve spec_markdown según el esquema (no escribas archivos)."
-      : "Lee la spec aprobada y devuelve plan según el esquema (id ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$, archivos no vacío; no escribas archivos).";
+      : "Lee la spec y devuelve plan (id ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$, no dividas archivos <300 líneas; no escribas).";
   const lineas = [
     `Rol: architect (SOLO LECTURA, fase: ${fase}).`,
     `Contexto:`,

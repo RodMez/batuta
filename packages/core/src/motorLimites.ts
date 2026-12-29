@@ -90,6 +90,7 @@ export async function fallarEjecucion(
   progreso: ProgresoMotor,
   motivo: string,
   limite?: string,
+  opciones?: { revertirWorktree?: boolean },
 ): Promise<ResultadoMotor> {
   if (limite) {
     await deps.store.agregar(runId, {
@@ -104,7 +105,7 @@ export async function fallarEjecucion(
   }
   progreso.motivoFallo = motivo;
   await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
-  if (progreso.worktree) {
+  if ((opciones?.revertirWorktree ?? true) && progreso.worktree) {
     await deps.git.volverACommit(
       progreso.worktree.ruta,
       progreso.worktree.ultimoCommit,
