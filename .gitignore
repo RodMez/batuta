@@ -8,7 +8,7 @@ coverage/
 batuta-contexto/
 auditoria-batuta.txt
 auditoria-completa.txt
-correciones.py
+correcciones.py
 .vscode
 repomix-output.xml
 repomix-src.xml
