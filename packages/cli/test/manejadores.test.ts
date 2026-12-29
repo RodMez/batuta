@@ -786,5 +786,66 @@ describe("manejadores de la CLI", () => {
     expect(rResume.codigo).toBe(3);
     expect(rResume.texto).toMatch(/Configuración inválida/i);
   });
+
+  it("WP-24 (C-17): status --json expone pausa_cuota y lee motor.json una sola vez", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const baseEntorno = entornoReal();
+    const dirBatuta = join(repoDir, ".batuta");
+    const { RunStore } = await import("@batuta/core");
+    const { crearRelojFijo } = await import("../../core/test/helpers.js");
+    const store = new RunStore(dirBatuta, baseEntorno.fs, crearRelojFijo("2026-12-29T00:00:00Z"));
+    const runId = await store.iniciarEjecucion();
+    await store.agregar(runId, {
+      tipo: "ejecucion_pausada_por_cuota",
+      payload: {
+        reset_time: "2026-12-29T05:00:00Z",
+        buckets_bajo_umbral: ["gemini-5h"],
+        modelo: "gemini-3.8-flash-low",
+        retomar_en: "IMPLEMENT",
+      },
+    });
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(join(dirBatuta, "runs", runId), { recursive: true });
+    await writeFile(
+      join(dirBatuta, "runs", runId, "motor.json"),
+      JSON.stringify({
+        pausaCuota: {
+          resetTime: "2026-12-29T05:00:00Z",
+          bucketIds: ["gemini-5h"],
+          modelo: "gemini-3.8-flash-low",
+        },
+      }),
+      "utf8",
+    );
+
+    let lecturasMotor = 0;
+    const entornoContado = {
+      ...baseEntorno,
+      fs: {
+        ...baseEntorno.fs,
+        leerArchivo: async (ruta: string) => {
+          if (ruta.endsWith("motor.json")) lecturasMotor += 1;
+          return baseEntorno.fs.leerArchivo(ruta);
+        },
+      },
+    };
+
+    const stTexto = await ejecutarStatus({ runId, repoDir, json: false, debug: false }, entornoContado);
+    expect(stTexto.codigo).toBe(0);
+    expect(lecturasMotor).toBe(1);
+    expect(stTexto.texto).toContain("Cuota en espera: reinicio estimado 2026-12-29T05:00:00Z");
+
+    lecturasMotor = 0;
+    const stJson = await ejecutarStatus({ runId, repoDir, json: true, debug: false }, entornoContado);
+    expect(stJson.codigo).toBe(0);
+    expect(lecturasMotor).toBe(1);
+    const parsed = StatusJsonSchema.parse(JSON.parse(stJson.texto));
+    expect(parsed.pausa_cuota).toEqual({
+      reset_time: "2026-12-29T05:00:00Z",
+      bucket_ids: ["gemini-5h"],
+      modelo: "gemini-3.8-flash-low",
+    });
+  });
 });
 
