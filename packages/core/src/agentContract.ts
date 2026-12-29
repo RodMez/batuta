@@ -86,6 +86,7 @@ export const TIPO_ESQUEMA_SALIDA_VALUES = [
   "default",
   "architect_spec",
   "architect_plan",
+  "reviewer",
 ] as const;
 
 export type TipoEsquemaSalida = (typeof TIPO_ESQUEMA_SALIDA_VALUES)[number];
@@ -188,3 +189,126 @@ export const ArchitectSpecOutputJsonSchema = z.toJSONSchema(
 export const ArchitectPlanOutputJsonSchema = z.toJSONSchema(
   ArchitectPlanOutputSchema,
 );
+
+/** Roles de revisión independiente en `CHECKPOINT → REVIEW` (Hito 12). */
+export const REVIEWER_ROLES = [
+  "code-reviewer",
+  "security-reviewer",
+  "database-reviewer",
+] as const;
+
+export const ReviewerRoleSchema = z.enum(REVIEWER_ROLES);
+
+/** Veredictos permitidos para revisores independientes (§5). */
+export const REVIEW_VERDICTS = [
+  "aprobado",
+  "cambios_requeridos",
+  "bloqueante",
+] as const;
+
+export const ReviewVerdictSchema = z.enum(REVIEW_VERDICTS);
+
+/** Severidades de hallazgos emitidos por un revisor. */
+export const FINDING_SEVERITIES = [
+  "critica",
+  "alta",
+  "media",
+  "baja",
+  "info",
+] as const;
+
+export const FindingSeveritySchema = z.enum(FINDING_SEVERITIES);
+
+/** Un hallazgo individual reportado por un revisor de solo lectura. */
+export const ReviewFindingSchema = z.strictObject({
+  severidad: FindingSeveritySchema,
+  archivo: z.string().min(1),
+  linea: z.number().int().positive().optional(),
+  titulo: z.string().min(1),
+  descripcion: z.string().min(1),
+  sugerencia: z.string().optional(),
+});
+
+/** Salida estructurada obligatoria de los revisores independientes (Hito 12). */
+export const ReviewerOutputSchema = z
+  .strictObject({
+    veredicto: ReviewVerdictSchema,
+    resumen: z.string().min(1),
+    hallazgos: z.array(ReviewFindingSchema).default([]),
+  })
+  .superRefine((salida, ctx) => {
+    const tieneGrave = salida.hallazgos.some(
+      (h) => h.severidad === "critica" || h.severidad === "alta",
+    );
+    if (salida.veredicto === "aprobado" && tieneGrave) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["veredicto"],
+        message:
+          'No se puede emitir "aprobado" cuando existen hallazgos de severidad "critica" o "alta"',
+      });
+    }
+    if (salida.veredicto === "bloqueante" && salida.hallazgos.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["hallazgos"],
+        message: 'El veredicto "bloqueante" requiere al menos un hallazgo',
+      });
+    }
+  });
+
+export type ReviewerRole = z.infer<typeof ReviewerRoleSchema>;
+export type ReviewVerdict = z.infer<typeof ReviewVerdictSchema>;
+export type FindingSeverity = z.infer<typeof FindingSeveritySchema>;
+export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
+export type ReviewerOutput = z.infer<typeof ReviewerOutputSchema>;
+
+/** Valida un valor desconocido como salida estructurada de revisor. */
+export function parseReviewerOutput(data: unknown): ReviewerOutput {
+  const result = ReviewerOutputSchema.safeParse(data);
+  if (!result.success) {
+    throw new Error(`ReviewerOutput inválido: ${formatZodError(result.error)}`);
+  }
+  return result.data;
+}
+
+/**
+ * Regla determinista del motor (ADR 011): eleva el veredicto declarado si
+ * las severidades de los hallazgos exigen una clasificación más estricta.
+ */
+export function calcularVeredictoEfectivo(
+  salida: Pick<ReviewerOutput, "veredicto" | "hallazgos">,
+): ReviewVerdict {
+  if (salida.hallazgos.some((h) => h.severidad === "critica")) {
+    return "bloqueante";
+  }
+  if (
+    salida.hallazgos.some((h) => h.severidad === "alta") &&
+    salida.veredicto !== "bloqueante"
+  ) {
+    return "cambios_requeridos";
+  }
+  return salida.veredicto;
+}
+
+const PESO_VEREDICTO: Record<ReviewVerdict, number> = {
+  aprobado: 0,
+  cambios_requeridos: 1,
+  bloqueante: 2,
+};
+
+/** Consolida los veredictos efectivos de una ronda tomando el más grave. */
+export function consolidarVeredictoRonda(
+  veredictos: readonly ReviewVerdict[],
+): ReviewVerdict {
+  let peor: ReviewVerdict = "aprobado";
+  for (const veredicto of veredictos) {
+    if (PESO_VEREDICTO[veredicto] > PESO_VEREDICTO[peor]) {
+      peor = veredicto;
+    }
+  }
+  return peor;
+}
+
+/** JSON Schema (draft 2020-12) generado desde la misma definición Zod. */
+export const ReviewerOutputJsonSchema = z.toJSONSchema(ReviewerOutputSchema);

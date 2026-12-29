@@ -27,11 +27,23 @@ export {
   ArchitectSpecOutputJsonSchema,
   ArchitectSpecOutputSchema,
   ArchitectStatusSchema,
+  calcularVeredictoEfectivo,
+  consolidarVeredictoRonda,
+  FINDING_SEVERITIES,
+  FindingSeveritySchema,
   parseAgentInput,
   parseAgentOutput,
   parseArchitectPlanOutput,
   parseArchitectSpecOutput,
+  parseReviewerOutput,
   ReportedCheckSchema,
+  REVIEW_VERDICTS,
+  REVIEWER_ROLES,
+  ReviewerOutputJsonSchema,
+  ReviewerOutputSchema,
+  ReviewerRoleSchema,
+  ReviewFindingSchema,
+  ReviewVerdictSchema,
   TIPO_ESQUEMA_SALIDA_VALUES,
 } from "./agentContract.js";
 export type {
@@ -41,7 +53,12 @@ export type {
   ArchitectPlanOutput,
   ArchitectSpecOutput,
   ArchitectStatus,
+  FindingSeverity,
   ReportedCheck,
+  ReviewerOutput,
+  ReviewerRole,
+  ReviewFinding,
+  ReviewVerdict,
   TipoEsquemaSalida,
 } from "./agentContract.js";
 export {
@@ -349,7 +366,9 @@ export {
   FakeRunner,
   interpolarPlantilla,
   MotivoFalloAgenteSchema,
+  obtenerJsonSchemaSalida,
   parsearSalidaClaudeCode,
+  validarSalidaSegunTipo,
   verificarPreflightClaudeCode,
 } from "./agentRunner.js";
 export type {

@@ -16,8 +16,11 @@ import {
   EjecutorComandosReal,
   FakeRunner,
   interpolarPlantilla,
+  obtenerJsonSchemaSalida,
   ofuscarSecretos,
   parsearSalidaClaudeCode,
+  ReviewerOutputJsonSchema,
+  validarSalidaSegunTipo,
   verificarPreflightClaudeCode,
 } from "../src/index.js";
 
@@ -1028,5 +1031,41 @@ describe("cargarPlantillaPrompt", () => {
       turnos: 5,
     });
     if (existsSync(res.rutaLog)) await rm(res.rutaLog, { force: true });
+  });
+});
+
+describe("selector de esquema reviewer (Hito 12)", () => {
+  it("devuelve ReviewerOutputJsonSchema y valida salidas válidas e inválidas", () => {
+    expect(obtenerJsonSchemaSalida("reviewer")).toBe(ReviewerOutputJsonSchema);
+
+    const ok = validarSalidaSegunTipo(
+      {
+        veredicto: "cambios_requeridos",
+        resumen: "Falta cobertura de borde.",
+        hallazgos: [
+          {
+            severidad: "media",
+            archivo: "src/foo.ts",
+            titulo: "Sin test de vacío",
+            descripcion: "No cubre string vacío.",
+          },
+        ],
+      },
+      "reviewer",
+    );
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.agentOutput).toBeNull();
+      expect(ok.structuredOutput).toMatchObject({ veredicto: "cambios_requeridos" });
+    }
+
+    const bad = validarSalidaSegunTipo(
+      { veredicto: "aprobado", resumen: "ok", hallazgos: [{ severidad: "critica", archivo: "a.ts", titulo: "x", descripcion: "y" }] },
+      "reviewer",
+    );
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.error).toMatch(/veredicto/i);
+    }
   });
 });
