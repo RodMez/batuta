@@ -188,11 +188,13 @@ export {
   crearPayloadGate,
   ejecutarGates,
   GateEjecutadoPayloadSchema,
+  GateOmitidoSchema,
   InformeGatesSchema,
   ResultadoGateSchema,
 } from "./gatesRunner.js";
 export type {
   GateEjecutadoPayload,
+  GateOmitido,
   InformeGates,
   OpcionesEjecucionGates,
   ResultadoGate,

@@ -20,10 +20,19 @@ export const ResultadoGateSchema = z.strictObject({
 
 export type ResultadoGate = z.infer<typeof ResultadoGateSchema>;
 
+/** Gate no ejecutado tras un fallo previo en la suite. */
+export const GateOmitidoSchema = z.strictObject({
+  nombre: z.string().min(1),
+  motivo: z.string().min(1),
+});
+
+export type GateOmitido = z.infer<typeof GateOmitidoSchema>;
+
 /** Informe completo de ejecución de la suite de gates. */
 export const InformeGatesSchema = z.strictObject({
   exito: z.boolean(),
   gates: z.array(ResultadoGateSchema),
+  gates_omitidos: z.array(GateOmitidoSchema).default([]),
   duracion_total_ms: z.number().min(0),
 });
 
@@ -45,6 +54,7 @@ export const GateEjecutadoPayloadSchema = z
     salida_error: z.string().optional(),
     bytes_descartados_stdout: z.number().min(0).optional(),
     bytes_descartados_stderr: z.number().min(0).optional(),
+    gates_omitidos: z.array(GateOmitidoSchema).optional(),
   })
   .catchall(z.unknown());
 
@@ -52,8 +62,16 @@ export type GateEjecutadoPayload = z.infer<typeof GateEjecutadoPayloadSchema>;
 
 /**
  * Convierte el resultado de un gate en el payload tipado para el evento `gate_ejecutado`.
+ * Cuando el gate falla y se proporcionan gates omitidos, los adjunta al payload.
  */
-export function crearPayloadGate(resultado: ResultadoGate): GateEjecutadoPayload {
+export function crearPayloadGate(
+  resultado: ResultadoGate,
+  gatesOmitidos?: readonly GateOmitido[],
+): GateEjecutadoPayload {
+  const incluirOmitidos =
+    resultado.resultado === "falla" &&
+    gatesOmitidos !== undefined &&
+    gatesOmitidos.length > 0;
   return GateEjecutadoPayloadSchema.parse({
     nombre: resultado.nombre,
     comando: resultado.comando,
@@ -65,6 +83,7 @@ export function crearPayloadGate(resultado: ResultadoGate): GateEjecutadoPayload
     salida_error: resultado.salida_error,
     bytes_descartados_stdout: resultado.bytes_descartados_stdout,
     bytes_descartados_stderr: resultado.bytes_descartados_stderr,
+    ...(incluirOmitidos ? { gates_omitidos: [...gatesOmitidos] } : {}),
   });
 }
 
@@ -92,8 +111,10 @@ export async function ejecutarGates(
   const continuarTrasFallo = opciones?.continuarTrasFallo ?? false;
   const sanear = opciones?.sanear ?? true;
   const resultados: ResultadoGate[] = [];
+  const gatesOmitidos: GateOmitido[] = [];
 
-  for (const gate of gates) {
+  for (let i = 0; i < gates.length; i += 1) {
+    const gate = gates[i]!;
     const res = await ejecutor.ejecutar(gate.comando, {
       cwd: directorio,
       timeoutMs: gate.timeout_seg * 1000,
@@ -125,6 +146,12 @@ export async function ejecutarGates(
     resultados.push(resultadoGate);
 
     if (!pasa && !continuarTrasFallo) {
+      for (const restante of gates.slice(i + 1)) {
+        gatesOmitidos.push({
+          nombre: restante.nombre,
+          motivo: `omitido tras fallo de "${gate.nombre}"`,
+        });
+      }
       break;
     }
   }
@@ -135,6 +162,7 @@ export async function ejecutarGates(
   const informe: InformeGates = {
     exito,
     gates: resultados,
+    gates_omitidos: gatesOmitidos,
     duracion_total_ms: duracionTotalMs,
   };
 
