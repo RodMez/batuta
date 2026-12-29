@@ -168,17 +168,20 @@ brief.md ──▶ CLI de Batuta
 - Cada comando de verificación tiene un tiempo máximo (por defecto 120 segundos).
 - El motor **reejecuta** los comandos de verificación por su cuenta. Lo que el agente reporte sobre sus propios resultados es informativo y nunca cuenta como prueba.
 
-**Al terminar todas las subtareas:** revisión por los agentes revisores, generación de la Pull Request y **gate humano H3**.
+**Al terminar todas las subtareas:** se ejecutan los gates declarados para fase `"final"` o `"ambas"` (`CHECKPOINT`, `paso: "FINAL"`), se guarda `reports/gates-final.json` y se revalida `politica-diff-post-gates` (cero cambios residuales). Si un gate final falla, la ejecución pasa a `FAILED` sin revertir los commits acumulados en el worktree para permitir inspección o `cherry-pick`. Si todos pasan, continúa la revisión (cuando aplique) y el **gate humano H3**.
 
-**Listo cuando:** ninguna subtarea se marca completada sin que todos los gates pasen, y los fallos quedan registrados con su salida.
+**Fases de gate (`ADR 028`):** cada gate puede declarar `fase: "subtarea" | "final" | "ambas"`; si se omite equivale a `"subtarea"` para preservar el comportamiento histórico sin duplicar gates existentes. Si todos los gates son `"final"`, el motor emite la advertencia `sin_gates_subtarea` al iniciar. `politica-diff-post-gates` emite `gate_ejecutado` tanto en fallo como al pasar, y `motivoFallo` conserva el diagnóstico recortado hasta `INFORME_FALLO_MAX_CHARS = 2000` (sin truncamiento adicional a `300` caracteres).
+
+**Listo cuando:** ninguna subtarea se marca completada sin que sus gates de subtarea pasen, ningún run llega a `DONE` sin que pasen los gates `final`, y los fallos quedan registrados con su salida.
 
 ## 4. Ciclo de vida de una ejecución
 
 ```
 INTAKE → [H0: aprobar presupuesto y límites] → SPEC → [H1: aprobar spec] → PLAN → [H2: aprobar plan, opcional]
-   → por cada subtarea: IMPLEMENT → VERIFY ─┬─ falla → RETRY / DEBUG (máx. 3)
-                                            └─ pasa  → CHECKPOINT
-   → REVIEW → FINALIZE (PR) → [H3: aprobar merge] → DONE
+   → por cada subtarea: IMPLEMENT → VERIFY (gates subtarea|ambas) ─┬─ falla → RETRY / DEBUG (máx. 3)
+                                                                   └─ pasa  → CHECKPOINT
+   → (fin de subtareas) CHECKPOINT: gates final|ambas + politica-diff-post-gates (paso FINAL) ─┬─ falla → FAILED (sin revertir)
+                                                                                                └─ pasa  → REVIEW → FINALIZE (PR) → [H3: aprobar merge] → DONE
 ```
 
 Estados terminales: `DONE`, `FAILED` (límite de intentos o presupuesto), `ABORTED` (cancelada por la persona).
@@ -338,8 +341,9 @@ AGENTS.md               # reglas del repositorio
 proyecto: ruta/al/repo
 preparacion:                 # comandos que dejan listo un worktree nuevo (por ejemplo, instalar dependencias)
   - <completar>
-entorno_gates:               # variables de entorno de prueba para los gates; nunca secretos reales
+entorno_gates:               # variables de entorno para los gates; admite referencias ${VAR} resueltas desde process.env (nunca secretos literales reales)
   CLAVE: valor
+  TOKEN: "${MI_TOKEN}"
 ejecutor: claude-code          # en el MVP todos los roles usan CLI headless
 variables_modelo: [ANTHROPIC_API_KEY]   # nombres de las variables del entorno del usuario que se reenvían a los agentes (nunca sus valores)
 alias_modelos:                # cada alias apunta a un nombre de modelo completo; precios en USD por millón de tokens
@@ -371,9 +375,9 @@ aprobaciones:
   H1_spec: true
   H2_plan: true
   H3_merge: true
-gates:                       # solo gates de comando; la política de diff y los criterios de aceptación los aplica siempre el motor
-  - { nombre: lint,  comando: <completar>, timeout_seg: 60 }
-  - { nombre: tests, comando: <completar>, timeout_seg: 120 }
+gates:                       # solo gates de comando; `fase` opcional: subtarea (default) | final | ambas
+  - { nombre: lint,  comando: <completar>, timeout_seg: 60,  fase: subtarea }
+  - { nombre: tests, comando: <completar>, timeout_seg: 120, fase: final }
 politica_comandos:
   bajo: permitir             # lectura, tests, lint
   medio: registrar           # instalar dependencias, editar configuración
@@ -392,7 +396,7 @@ notificaciones:
 - **Permisos mínimos** para los agentes: lista de comandos permitidos y rutas prohibidas.
 - **Sin interpolación en comandos:** los comandos de Batuta (Git, agentes) se lanzan como ejecutable más lista de argumentos. Ningún texto que pueda venir de un agente (mensajes de commit, referencias, rutas, nombres) se interpola en una línea de comandos. Solo los gates de la configuración, escritos por el usuario, se ejecutan como línea de comandos con shell.
 - **Clasificación de riesgo de comandos:** cada comando se clasifica como bajo, medio o alto. Los de riesgo alto (borrar, `git push`, privilegios elevados) pausan la ejecución hasta que la persona confirme. Con una CLI headless esto depende de la configuración de permisos de la herramienta; si Batuta controla el bucle de herramientas mediante la API, puede interceptar cada comando directamente.
-- **Secretos:** nunca se pasan al contexto de los agentes; la política de diff rechaza cambios que los agreguen.
+- **Secretos:** nunca se pasan al contexto de los agentes; la política de diff rechaza cambios que los agreguen. Al persistir `.batuta/runs/<run_id>/config.json`, `entorno_gates` conserva referencias simbólicas `${VAR}` y redacta cualquier valor literal como `[REDACTADO]`; para literales legacy, `motor.json` registra `configOrigen` (ruta + SHA-256) y valida integridad antes de releerlos en memoria al reanudar (`ADR 028`).
 - **Aprobaciones humanas** en H0 (presupuesto), H1 (especificación) y H3 (merge) de forma obligatoria al inicio. Se relajan solo con evidencia de que los gates son confiables.
 - **Preflight** antes de cada ejecución: repositorio limpio, herramientas instaladas, modelos respondiendo y versión de Node compatible con el campo `engines` del proyecto.
 - **Registro completo:** cada comando ejecutado queda en `events.jsonl`.
@@ -400,6 +404,7 @@ notificaciones:
 ## 9. Observabilidad y métricas
 
 - `summary.md` por ejecución: qué se hizo, intentos por subtarea, gates fallidos, costo por rol y duración.
+- Trazabilidad de diagnósticos y política de diff (`ADR 028`): `motivoFallo` conserva el informe hasta `2000` caracteres (sin truncamiento a `300`), `politica-diff-post-gates` emite `gate_ejecutado` también al pasar, y el `architect` recibe regla de granularidad (`< ~250–300` líneas por archivo sin sobre-partir) junto con la advertencia no bloqueante `plan_sobreparticionado` antes de `H2`.
 - Métricas a seguir: porcentaje de ejecuciones que llegan a `DONE` sin intervención fuera de los gates, intentos promedio por subtarea, costo por ejecución, tiempo total y porcentaje de reanudaciones exitosas.
 
 ## 10. Regla de corrección única
@@ -526,16 +531,16 @@ La cobertura de líneas es del 52,6 % frente a un umbral del 48 %. Se mide apart
 proyecto: ruta/al/repo/cuotamoto
 preparacion:
   - npm ci --ignore-scripts
+  - npx --no-install next typegen
 entorno_gates:   # valores de prueba que ya usa el CI del proyecto; nunca secretos reales
   DATABASE_URL: "file:./data/test.db"
   ADMIN_PASSWORD: "test-password-12345"
   AUTH_SECRET: "ci-secret-minimo-32-caracteres-xxxxxx"
 gates:
-  - { nombre: lint,      comando: "npm run lint",          timeout_seg: 60 }
-  - { nombre: tipos,     comando: "npm run typecheck",     timeout_seg: 60 }
-  - { nombre: tests,     comando: "npm test",              timeout_seg: 120 }
-  - { nombre: cobertura, comando: "npm run test:coverage", timeout_seg: 120 }
-  - { nombre: build,     comando: "npm run build",         timeout_seg: 240 }
+  - { nombre: lint,      comando: "npm run lint",          timeout_seg: 90,  fase: subtarea }
+  - { nombre: tipos,     comando: "npm run typecheck",     timeout_seg: 90,  fase: subtarea }
+  - { nombre: cobertura, comando: "npm run test:coverage", timeout_seg: 180, fase: final }
+  - { nombre: build,     comando: "npm run build",         timeout_seg: 300, fase: final }
 rutas_prohibidas:   # cambiarlas requiere aprobación humana
   - ".env*"
   - "Dockerfile"
@@ -570,6 +575,8 @@ rutas_prohibidas:   # cambiarlas requiere aprobación humana
 3. Más adelante: cambios en la lógica de pagos, con revisión humana estricta en H3.
 
 **Criterio de éxito del piloto:** Batuta completa `brief-02` de extremo a extremo (spec aprobada, pruebas escritas, todos los gates en verde y PR creado), se reanuda tras matar el proceso a mitad, la rama principal queda intacta y el resultado es al menos equivalente al control manual.
+
+**Actualización Hito 9 (28 de diciembre de 2026):** tras `36` commits en CuotaMoto (`42d205b..c55472c`), `brief-02` quedó obsoleto y el piloto real se ejecutó con `brief-03-tests-audit-route.md` (`tests/api-audit.test.ts`), documentado en `docs/evidencias/hito-09-piloto-cuotamoto.md`. `RUN-2026-12-28-001` detectó que `next-env.d.ts` falta en worktrees limpios (corregido añadiendo `npx --no-install next typegen` en `preparacion`), y `RUN-2026-12-28-002` completó `3/3` subtareas al primer intento en `DONE` (con `tests/api-audit.test.ts` integrado en CuotaMoto `main` en `32a512b`).
 
 ## 19. Plan de codificación de la Fase 1
 
@@ -697,6 +704,13 @@ Revisores independientes, enrutamiento por complejidad, avisos por Telegram, `ba
 1. **Estrategia de `node_modules` con subtareas en paralelo** (Fase 3), descrita en la sección 18.
 
 ## 21. Registro de cambios
+
+**v0.20**
+- Piloto real Hito 9 en CuotaMoto (`brief-03`, `docs/evidencias/hito-09-piloto-cuotamoto.md`) y endurecimiento Hito 10 (`ADR 028`):
+  - `gate.fase?: "subtarea" | "final" | "ambas"` (`omitida => "subtarea"`), ejecución de gates finales en `CHECKPOINT` con `paso: "FINAL"` y fallo sin revertir commits acumulados (secciones 3.5, 4 y 7).
+  - Redacción de literales de `entorno_gates` en `config.json`, soporte de referencias `${VAR}` y verificación SHA-256 de `configOrigen` al reanudar (secciones 7 y 8).
+  - `motivoFallo` sin truncamiento a `300` caracteres, evento `politica-diff-post-gates` al pasar, aviso `sin_gates_subtarea`, regla de granularidad del `architect` y advertencia `plan_sobreparticionado` antes de `H2` (secciones 3.5, 4 y 9).
+  - Sección 18 actualizada con `npx --no-install next typegen`, `fase` en `gates` y nota de `brief-03`.
 
 **v0.19**
 - Revisión del hito 6: aceptado tras corregir H2 y H3. Comandos nuevos de la CLI (`answer`, `doctor`), códigos de salida, `--spec`, `--plan` y `--simulado` en la sección 4, y exclusión automática de `.batuta/` en la sección 6.
