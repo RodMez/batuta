@@ -267,7 +267,12 @@ export async function ejecutarSubtarea(
     const resultado = await deps.runner.ejecutar(input, contexto);
     // Pausa por cuota antes de registrar uso: la llamada no se ejecutó (0 tokens),
     // no debe ensuciar modelos/roles ni emitir advertencia de costos.
-    if (!resultado.exito && resultado.motivoFallo === "cuota_agotada") {
+    if (
+      !resultado.exito &&
+      (resultado.motivoFallo === "cuota_agotada" ||
+        resultado.motivoFallo === "cuota_no_disponible")
+    ) {
+      const esNoDisponible = resultado.motivoFallo === "cuota_no_disponible";
       const resetTime = resultado.resetTime ?? null;
       const bucketIds = resultado.bucketsBajoUmbral ?? [];
       progreso.pausaCuota = { resetTime, bucketIds, modelo: decision.modelo, retomarEn: "IMPLEMENT" };
@@ -279,22 +284,26 @@ export async function ejecutarSubtarea(
           buckets_bajo_umbral: bucketIds,
           modelo: decision.modelo,
           retomar_en: "IMPLEMENT",
+          ...(esNoDisponible ? { motivo: "cuota_no_disponible" } : {}),
         },
       });
       await deps.store.agregar(runId, {
         tipo: "advertencia",
         paso: subtarea.id,
         payload: {
-          aviso: "pausa_cuota",
+          aviso: esNoDisponible ? "cuota_no_disponible" : "pausa_cuota",
           modelo: decision.modelo,
           reset_time: resetTime,
           buckets_bajo_umbral: bucketIds,
         },
       });
+      const mensaje = esNoDisponible
+        ? `No se pudo consultar la cuota (/usage) para ${decision.modelo}. Ejecución pausada sin contar intento. Reanuda con: batuta resume ${runId}`
+        : `Cuota agotada para ${decision.modelo} (${bucketIds.join(", ")}). Reanuda con: batuta resume ${runId}${resetTime ? ` (reset: ${resetTime})` : ""}`;
       await deps.notificador.notificar({
         tipo: "pausa_cuota",
         runId,
-        mensaje: `Cuota agotada para ${decision.modelo} (${bucketIds.join(", ")}). Reanuda con: batuta resume ${runId}${resetTime ? ` (reset: ${resetTime})` : ""}`,
+        mensaje,
       });
       return {
         resultado: "pausa-cuota",

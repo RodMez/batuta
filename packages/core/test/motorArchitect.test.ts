@@ -449,4 +449,64 @@ describe("motorArchitect (Hito 8 / ADR 026)", () => {
     );
     expect(aviso).toBeDefined();
   });
+
+  it("WP-20 (C-23): pausa en WAITING_QUOTA cuando architect recibe cuota_no_disponible y retoma en INTAKE", async () => {
+    let paso = 0;
+    const runner: AgentRunner = {
+      async ejecutar() {
+        paso += 1;
+        if (paso === 1) {
+          return baseResultado({
+            exito: false,
+            motivoFallo: "cuota_no_disponible",
+            uso: { tokensEntrada: 0, tokensSalida: 0, turnos: 0 },
+            resetTime: null,
+            bucketsBajoUmbral: [],
+          });
+        }
+        if (paso === 2) {
+          return baseResultado({ structuredOutput: SPEC_VALIDA });
+        }
+        if (paso === 3) {
+          return baseResultado({ structuredOutput: PLAN_VALIDO });
+        }
+        return baseResultado({
+          output: {
+            status: "SUCCESS",
+            summary: "ok",
+            files_modified: ["src/clamp.ts"],
+            reported_checks: [],
+            continuation_notes: "",
+            blocking_question: "",
+          },
+        });
+      },
+    };
+    const { motor, store, fs, dirBatuta } = montar(runner, async () =>
+      paso >= 4
+        ? [{ ruta: "src/clamp.ts", lineasAnadidas: 1, lineasEliminadas: 0, lineasAnadidasTexto: ["ok"] }]
+        : [],
+    );
+
+    const r0 = await motor.iniciar({
+      config: configCompleta(false),
+      briefContenido: "# Brief\n",
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+    expect(r0.resultado).toBe("pausa-cuota");
+    expect((await store.estado(r0.runId)).estado).toBe("WAITING_QUOTA");
+
+    const lectura = await store.leer(r0.runId);
+    const evPausa = lectura.eventos.find(
+      (e) => e.tipo === "ejecucion_pausada_por_cuota",
+    );
+    expect(evPausa?.payload["motivo"]).toBe("cuota_no_disponible");
+    expect(evPausa?.payload["retomar_en"]).toBe("INTAKE");
+
+    const r1 = await motor.reanudar(r0.runId, dirBatuta);
+    expect(r1.resultado).toBe("terminada");
+    expect((await leerProgreso(fs, dirBatuta, r0.runId)).pausaCuota).toBeUndefined();
+  });
 });

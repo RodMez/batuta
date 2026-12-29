@@ -347,4 +347,73 @@ describe("MotorFlujo - Pausa por Cuota y Reanudación (WAITING_QUOTA)", () => {
     expect(tipos).toContain("ejecucion_reanudada");
     expect(tipos).toContain("reintento_programado");
   }, 30_000);
+
+  it("WP-20 (C-23): pausa en WAITING_QUOTA sin contar intento cuando el runner devuelve cuota_no_disponible", async () => {
+    const repo = await crearRepo();
+    const dirBatuta = join(repo, ".batuta");
+    const ejecutor = new EjecutorComandosReal();
+    const git = new ModuloGitReal(ejecutor);
+    const reloj = crearRelojFijo("2026-10-13T20:00:00Z");
+    const store = new RunStore(dirBatuta, sistemaArchivosNode, reloj);
+
+    let intento = 0;
+    const runner = new RunnerGuionado(async (_n, _input, contexto) => {
+      intento++;
+      if (intento === 1) {
+        return {
+          ...resultadoCuotaAgotada(),
+          motivoFallo: "cuota_no_disponible",
+          resetTime: null,
+          bucketsBajoUmbral: [],
+        };
+      }
+      await mkdir(join(contexto.directorioTrabajo, "src"), { recursive: true });
+      await writeFile(
+        join(contexto.directorioTrabajo, "src", "index.ts"),
+        "export const ok = 2;\n",
+        "utf8",
+      );
+      return resultadoExito();
+    });
+
+    const notificador = new NotificadorGrabador();
+    const motor = new MotorFlujo({
+      runner,
+      git,
+      ejecutor,
+      store,
+      reloj,
+      notificador,
+      fs: sistemaArchivosNode,
+    });
+
+    const resPausa = await motor.iniciar({
+      config: configBase(repo),
+      specContenido: SPEC_TXT,
+      planContenido: PLAN_OBJ,
+      reglasRepo: "reglas",
+      directorioRepo: repo,
+      dirBatuta,
+    });
+    expect(resPausa.resultado).toBe("pausa-cuota");
+    expect((await store.estado(resPausa.runId)).estado).toBe("WAITING_QUOTA");
+
+    const lecturaPausa = await store.leer(resPausa.runId);
+    const evPausa = lecturaPausa.eventos.find(
+      (e) => e.tipo === "ejecucion_pausada_por_cuota",
+    );
+    expect(evPausa?.payload["motivo"]).toBe("cuota_no_disponible");
+    const evAviso = lecturaPausa.eventos.find(
+      (e) => e.tipo === "advertencia" && e.payload["aviso"] === "cuota_no_disponible",
+    );
+    expect(evAviso).toBeDefined();
+    expect(notificador.avisos.some((a) => a.tipo === "pausa_cuota" && /\/usage/.test(a.mensaje))).toBe(true);
+
+    const resFinal = await motor.reanudar(resPausa.runId, dirBatuta);
+    expect(resFinal.resultado).toBe("terminada");
+    const { leerProgreso } = await import("../src/index.js");
+    const progresoFinal = await leerProgreso(sistemaArchivosNode, dirBatuta, resPausa.runId);
+    expect(progresoFinal.subtareas[0]?.modelosUsados ?? []).toHaveLength(1);
+    expect(progresoFinal.subtareas[0]?.intentos).toBe(0);
+  }, 30_000);
 });

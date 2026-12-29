@@ -273,7 +273,12 @@ async function invocarArchitect(params: {
   }
 
   // Pausa por cuota sin ensuciar contabilidad de uso.
-  if (!resultado.exito && resultado.motivoFallo === "cuota_agotada") {
+  if (
+    !resultado.exito &&
+    (resultado.motivoFallo === "cuota_agotada" ||
+      resultado.motivoFallo === "cuota_no_disponible")
+  ) {
+    const esNoDisponible = resultado.motivoFallo === "cuota_no_disponible";
     const resetTime = resultado.resetTime ?? null;
     const bucketIds = resultado.bucketsBajoUmbral ?? [];
     progreso.pausaCuota = {
@@ -292,13 +297,21 @@ async function invocarArchitect(params: {
         buckets_bajo_umbral: bucketIds,
         modelo: decision.modelo,
         retomar_en: retomarEn,
+        ...(esNoDisponible ? { motivo: "cuota_no_disponible" } : {}),
       },
     });
-    const mensaje = `Ejecución ${runId} pausada por cuota en architect (${fase}). Reinicio estimado: ${resetTime ?? "desconocido"}. Reanuda con: batuta resume ${runId}`;
+    const mensaje = esNoDisponible
+      ? `Ejecución ${runId} pausada en architect (${fase}) porque no se pudo consultar la cuota (/usage). Reanuda con: batuta resume ${runId}`
+      : `Ejecución ${runId} pausada por cuota en architect (${fase}). Reinicio estimado: ${resetTime ?? "desconocido"}. Reanuda con: batuta resume ${runId}`;
     await deps.store.agregar(runId, {
       tipo: "advertencia",
       paso: input.task_id,
-      payload: { aviso: "pausa_cuota", mensaje, reset_time: resetTime, buckets: bucketIds },
+      payload: {
+        aviso: esNoDisponible ? "cuota_no_disponible" : "pausa_cuota",
+        mensaje,
+        reset_time: resetTime,
+        buckets: bucketIds,
+      },
     });
     await deps.notificador.notificar({ tipo: "pausa_cuota", runId, mensaje });
     return {
