@@ -150,7 +150,7 @@ export async function ejecutarSubtarea(
     } | null = null;
     if (tipoRunner === "antigravity") {
       // Validar antes de escribir (H-A2): no crear archivos fuera del worktree.
-      if (!esWorktreeValido(worktreeRuta, raizWorktrees)) {
+      if (!esWorktreeValido(worktreeRuta, raizWorktrees, deps.plataforma)) {
         throw new Error(
           `Seguridad: worktree no válido "${worktreeRuta}" para la raíz "${raizWorktrees}"`,
         );

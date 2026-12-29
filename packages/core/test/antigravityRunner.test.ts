@@ -952,5 +952,54 @@ describe("AntigravityRunner (Hito 8 - ADR 021)", () => {
     expect(res.errorValidacion).toMatch(/truncad/i);
     expect(res.errorValidacion).toContain("1234");
   });
+
+  it("WP-21b (C-33): esWorktreeValido respeta la plataforma inyectada para mayúsculas/minúsculas", () => {
+    const raiz = "/var/batuta/Worktrees";
+    const hijoDistintoCaso = "/var/batuta/worktrees/run-1";
+    const raizDistintoCaso = "/var/batuta/worktrees";
+
+    // En win32 compara sin distinguir mayúsculas/minúsculas
+    expect(esWorktreeValido(hijoDistintoCaso, raiz, "win32")).toBe(true);
+    expect(esWorktreeValido(raizDistintoCaso, raiz, "win32")).toBe(false);
+    expect(esWorktreeValido("/REPO/.BATUTA/WORKTREES/run-1", undefined, "win32")).toBe(true);
+
+    // En linux es sensible a mayúsculas/minúsculas (aunque el host sea Windows)
+    expect(esWorktreeValido(hijoDistintoCaso, raiz, "linux")).toBe(false);
+    expect(esWorktreeValido("/REPO/.BATUTA/WORKTREES/run-1", undefined, "linux")).toBe(false);
+    expect(esWorktreeValido("/var/batuta/Worktrees/run-1", raiz, "linux")).toBe(true);
+  });
+
+  it("WP-21b (C-33): AntigravityRunner usa config.plataforma al validar worktree", async () => {
+    let cuotaConsultada = false;
+    const ejecutorMock: EjecutorComandos = {
+      ejecutarArgs: async () => {
+        throw new Error("No debe invocar agy");
+      },
+      ejecutar: async () => {
+        throw new Error("No debe llamar");
+      },
+    };
+    const cuotaManagerMock = {
+      verificarCuotaModelo: async () => {
+        cuotaConsultada = true;
+        throw new Error("No debe consultar cuota");
+      },
+    } as unknown as CuotaManager;
+    const runnerLinux = new AntigravityRunner(
+      {
+        validarRutaWorktree: true,
+        raizWorktrees: "/var/batuta/Worktrees",
+        plataforma: "linux",
+      },
+      { ejecutor: ejecutorMock, cuotaManager: cuotaManagerMock },
+    );
+    const res = await runnerLinux.ejecutar(INPUT_TEST, {
+      ...CONTEXTO_TEST,
+      directorioTrabajo: "/var/batuta/worktrees/run-1",
+    });
+    expect(res.exito).toBe(false);
+    expect(res.motivoFallo).toBe("error_proceso");
+    expect(cuotaConsultada).toBe(false);
+  });
 });
 

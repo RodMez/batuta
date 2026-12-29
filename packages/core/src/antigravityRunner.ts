@@ -1,5 +1,5 @@
 import { mkdir, writeFile, unlink } from "node:fs/promises";
-import { dirname, join, resolve, relative, isAbsolute, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
@@ -110,8 +110,12 @@ function normalizarRutaPosix(ruta: string): string {
 export function esWorktreeValido(
   directorioTrabajo: string,
   raizWorktreesEsperada?: string,
+  plataforma: NodeJS.Platform = process.platform,
 ): boolean {
   const rutaTrabajoResuelta = resolve(directorioTrabajo);
+  const trabajoNorm = normalizarRutaPosix(rutaTrabajoResuelta).replace(/\/+$/, "");
+  const trabajoBusqueda =
+    plataforma === "win32" ? trabajoNorm.toLowerCase() : trabajoNorm;
 
   const raizCruda =
     typeof raizWorktreesEsperada === "string" &&
@@ -120,30 +124,31 @@ export function esWorktreeValido(
       : undefined;
   if (raizCruda) {
     const raizResuelta = resolve(raizCruda);
+    const raizNorm = normalizarRutaPosix(raizResuelta).replace(/\/+$/, "");
+    const raizBusqueda =
+      plataforma === "win32" ? raizNorm.toLowerCase() : raizNorm;
     // No puede ser la raíz misma de worktrees
-    if (esMismaRuta(rutaTrabajoResuelta, raizResuelta)) {
+    if (trabajoBusqueda === raizBusqueda) {
       return false;
     }
-    const rel = relative(raizResuelta, rutaTrabajoResuelta);
-    if (rel.length === 0 || isAbsolute(rel)) {
+    // Debe estar dentro de la raíz por segmento (no por prefijo de nombre)
+    if (!trabajoBusqueda.startsWith(`${raizBusqueda}/`)) {
       return false;
     }
-    // Debe estar dentro de la raíz y no escapar hacia arriba (por segmentos, no por prefijo).
-    if (rel === ".." || rel.startsWith(`..${sep}`)) {
+    const resto = trabajoNorm.slice(raizNorm.length + 1);
+    if (resto.length === 0 || resto.split("/").includes("..")) {
       return false;
     }
     return true;
   }
 
   // Validación canónica por defecto: debe ser un subdirectorio hijo de .batuta/worktrees/
-  const norm = normalizarRutaPosix(rutaTrabajoResuelta);
   const marcador = "/.batuta/worktrees/";
-  const normBusqueda = process.platform === "win32" ? norm.toLowerCase() : norm;
-  const idx = normBusqueda.lastIndexOf(marcador);
+  const idx = trabajoBusqueda.lastIndexOf(marcador);
   if (idx === -1) {
     return false;
   }
-  const hijo = norm.slice(idx + marcador.length).trim();
+  const hijo = trabajoNorm.slice(idx + marcador.length).trim();
   if (hijo.length === 0 || hijo.startsWith("/")) {
     return false;
   }
@@ -152,15 +157,6 @@ export function esWorktreeValido(
     return false;
   }
   return true;
-}
-
-function esMismaRuta(a: string, b: string): boolean {
-  if (a === b) return true;
-  // Windows: sistema de archivos insensible a mayúsculas.
-  if (process.platform === "win32") {
-    return a.toLowerCase() === b.toLowerCase();
-  }
-  return false;
 }
 
 export { sanitizarTaskIdParaArchivo };
@@ -217,7 +213,7 @@ export class AntigravityRunner implements AgentRunner {
     const raizEsperada = contexto.raizWorktrees ?? this.raizWorktrees;
     if (
       this.validarWorktree &&
-      !esWorktreeValido(contexto.directorioTrabajo, raizEsperada)
+      !esWorktreeValido(contexto.directorioTrabajo, raizEsperada, this.plataforma)
     ) {
       const errorMsg = `Seguridad: El directorio de trabajo "${contexto.directorioTrabajo}" no es un worktree válido hijo de "${raizEsperada ?? ".batuta/worktrees/"}"`;
       await this.guardarLog(rutaLog, `[RECHAZO CWD] ${errorMsg}`);

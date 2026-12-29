@@ -136,7 +136,7 @@ async function invocarArchitect(params: {
 
   let prompt: string;
   if (tipoRunner === "antigravity") {
-    if (!esWorktreeValido(worktreeRuta, raizWorktrees)) {
+    if (!esWorktreeValido(worktreeRuta, raizWorktrees, deps.plataforma)) {
       return {
         tipo: "pausa",
         resultado: await fallarEjecucion(
