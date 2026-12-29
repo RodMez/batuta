@@ -6,9 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   compararVersiones,
   detectarSecretoEnLinea,
+  esLockfileExcluido,
   evaluarDiff,
   ModuloGitReal,
   parsearLineasAnadidasDiff,
+  truncarDiffUtf8,
   VERSION_MINIMA_GIT,
   type EjecutorComandos,
   type OpcionesEjecucionComando,
@@ -867,5 +869,49 @@ describe("ModuloGitReal", () => {
       { cwd: repoDir },
     );
     expect(branches.salidaEstandar.trim()).toBe("");
+  });
+
+  describe("obtenerDiff y truncarDiffUtf8 (Hito 12)", () => {
+    it("trunca en límite de línea sin partir caracteres UTF-8 multibyte y normaliza LF", () => {
+      expect(esLockfileExcluido("package-lock.json")).toBe(true);
+      expect(esLockfileExcluido("apps/web/pnpm-lock.yaml")).toBe(true);
+      expect(esLockfileExcluido("src/lock.ts")).toBe(false);
+
+      const largo = Array.from({ length: 40 }, (_, i) => `+línea ${i} áéíóú 🚀`).join("\r\n");
+      const truncado = truncarDiffUtf8(largo, 300);
+      expect(truncado).not.toContain("\r");
+      expect(truncado).toContain("[TRUNCADO:");
+      expect(Buffer.byteLength(truncado, "utf8")).toBeLessThanOrEqual(300);
+      expect(truncado).not.toContain("\uFFFD");
+    });
+
+    it("obtiene diff -U3 real excluyendo lockfiles y rechaza commitBase hostil", { timeout: 60000 }, async () => {
+      const { repoDir, git } = await crearRepoTemporal("h12-diff");
+      const info = await git.crearWorktree(repoDir, "run-h12-diff");
+      await writeFile(join(info.ruta, "src.ts"), "export const x = 1;\n", "utf8");
+      await writeFile(join(info.ruta, "package-lock.json"), '{"lockfileVersion": 3}\n', "utf8");
+      const resCommit = await git.confirmarSubtarea(info.ruta, "feat: cambio");
+      expect(resCommit.creado).toBe(true);
+
+      const diff = await git.obtenerDiff(info.ruta, { commitBase: info.commitBase });
+      expect(diff).toContain("src.ts");
+      expect(diff).toContain("+export const x = 1;");
+      expect(diff).not.toContain("package-lock.json");
+
+      const conLock = await git.obtenerDiff(info.ruta, {
+        commitBase: info.commitBase,
+        excluirLockfiles: false,
+      });
+      expect(conLock).toContain("package-lock.json");
+
+      await expect(
+        git.obtenerDiff(info.ruta, { commitBase: "--stat" }),
+      ).rejects.toThrow(/commit/i);
+      await expect(
+        git.obtenerDiff(info.ruta, { commitBase: "" }),
+      ).rejects.toThrow(/commit/i);
+
+      await git.eliminarWorktree(info.ruta);
+    });
   });
 });

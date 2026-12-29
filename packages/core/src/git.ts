@@ -51,6 +51,30 @@ export interface OpcionesListarCambios {
   commitBase?: string;
 }
 
+/** Lockfiles excluidos del cuerpo del unified diff de revisión (Hito 12). */
+export const LOCKFILES_EXCLUIDOS_DIFF: readonly string[] = [
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "Cargo.lock",
+];
+
+/** Límite por defecto del unified diff entregado a revisores (200 KiB). */
+export const LIMITE_DIFF_BYTES_REVISION = 200 * 1024;
+
+/** Límite máximo de salida cruda de `git diff` al generar el patch (4 MiB). */
+export const LIMITE_SALIDA_OBTENER_DIFF_BYTES = 4 * 1024 * 1024;
+
+/** Opciones para obtener el unified diff acumulado respecto a un commit base. */
+export interface OpcionesObtenerDiff {
+  commitBase?: string;
+  contextoLineas?: number;
+  maxBytes?: number;
+  excluirLockfiles?: boolean;
+}
+
 /** Información de un worktree listado por Git. */
 export interface WorktreeListado {
   ruta: string;
@@ -104,6 +128,11 @@ export interface ModuloGit {
     rutaWorktree: string,
     opciones?: OpcionesListarCambios,
   ): Promise<CambioArchivo[]>;
+
+  obtenerDiff?(
+    rutaWorktree: string,
+    opciones?: OpcionesObtenerDiff,
+  ): Promise<string>;
 
   volverACommit(rutaWorktree: string, commit: string): Promise<void>;
 
@@ -373,6 +402,86 @@ export function parsearLineasAnadidasDiff(salidaDiff: string): Map<string, strin
   }
 
   return mapa;
+}
+
+const LOCKFILES_EXCLUIDOS_SET = new Set(
+  LOCKFILES_EXCLUIDOS_DIFF.map((n) => n.toLowerCase()),
+);
+
+/** Indica si una ruta corresponde a un lockfile excluido del diff de revisión. */
+export function esLockfileExcluido(ruta: string): boolean {
+  const norm = ruta.replace(/\\/g, "/");
+  const nombre = (norm.split("/").pop() ?? norm).toLowerCase();
+  return LOCKFILES_EXCLUIDOS_SET.has(nombre);
+}
+
+function extraerRutaBloqueDiffGit(cabecera: string): string | null {
+  const resto = cabecera.slice("diff --git ".length).trim();
+  const matchComillas = resto.match(/^"(?:\\.|[^"\\])+"\s+"((?:\\.|[^"\\])+)"$/);
+  if (matchComillas && matchComillas[1]) {
+    const desescapada = desescaparRutaGit(matchComillas[1]);
+    return desescapada.startsWith("b/") ? desescapada.slice(2) : desescapada;
+  }
+  const idxB = resto.lastIndexOf(" b/");
+  if (idxB !== -1) {
+    return resto.slice(idxB + 3);
+  }
+  return null;
+}
+
+/** Filtra bloques `diff --git` que pertenezcan a lockfiles conocidos. */
+export function filtrarLockfilesDeDiff(diff: string): string {
+  const norm = diff.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (norm.trim().length === 0) return "";
+  const lineas = norm.split("\n");
+  const resultado: string[] = [];
+  let saltar = false;
+  for (const linea of lineas) {
+    if (linea.startsWith("diff --git ")) {
+      const ruta = extraerRutaBloqueDiffGit(linea);
+      saltar = ruta !== null && esLockfileExcluido(ruta);
+    }
+    if (!saltar) {
+      resultado.push(linea);
+    }
+  }
+  return resultado.join("\n").replace(/^\n+/, "");
+}
+
+/**
+ * Normaliza a LF y recorta un diff por límite de línea sin partir caracteres
+ * UTF-8 multibyte, respetando `maxBytes`.
+ */
+export function truncarDiffUtf8(
+  diff: string,
+  maxBytes = LIMITE_DIFF_BYTES_REVISION,
+): string {
+  const norm = diff.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (Buffer.byteLength(norm, "utf8") <= maxBytes) {
+    return norm;
+  }
+  const kib = Math.max(1, Math.round(maxBytes / 1024));
+  const footer = `\n[TRUNCADO: el diff supera ${kib} KiB; inspecciona los archivos listados en solo lectura]\n`;
+  const footerBytes = Buffer.byteLength(footer, "utf8");
+  const presupuesto = Math.max(0, maxBytes - footerBytes);
+  if (presupuesto === 0) {
+    return footer.slice(0, maxBytes);
+  }
+  const lineas = norm.split("\n");
+  const seleccionadas: string[] = [];
+  let acumulados = 0;
+  for (const linea of lineas) {
+    const extra =
+      (seleccionadas.length > 0 ? 1 : 0) + Buffer.byteLength(linea, "utf8");
+    if (acumulados + extra > presupuesto) {
+      break;
+    }
+    seleccionadas.push(linea);
+    acumulados += extra;
+  }
+  return seleccionadas.length > 0
+    ? `${seleccionadas.join("\n")}${footer}`
+    : footer.trimStart();
 }
 
 /**
@@ -910,6 +1019,64 @@ export class ModuloGitReal implements ModuloGit {
     return Array.from(cambiosMap.values()).sort((a, b) =>
       a.ruta.localeCompare(b.ruta),
     );
+  }
+
+  async obtenerDiff(
+    rutaWorktree: string,
+    opciones?: OpcionesObtenerDiff,
+  ): Promise<string> {
+    const rutaNorm = resolve(rutaWorktree);
+    const commitBase = (opciones?.commitBase ?? "HEAD").trim();
+    if (commitBase.length === 0 || commitBase.startsWith("-")) {
+      throw new Error(
+        `El commit base "${commitBase}" no es válido para obtener el diff.`,
+      );
+    }
+    const resVerify = await this.ejecutarGit(
+      ["rev-parse", "--verify", `${commitBase}^{commit}`],
+      rutaNorm,
+    );
+    if (resVerify.codigoSalida !== 0) {
+      throw new Error(
+        `El commit base "${commitBase}" no existe en el repositorio para obtener el diff.`,
+      );
+    }
+    const shaBase = resVerify.salidaEstandar.trim();
+    if (!/^[0-9a-fA-F]{7,40}$/.test(shaBase)) {
+      throw new Error(`El hash resuelto "${shaBase}" no es un commit SHA válido.`);
+    }
+
+    const contextoCrudo = opciones?.contextoLineas ?? 3;
+    const contextoLineas = Math.min(10, Math.max(0, Math.trunc(contextoCrudo)));
+    const resDiff = await this.ejecutor.ejecutarArgs(
+      "git",
+      [
+        "-c",
+        "core.quotepath=false",
+        "diff",
+        `-U${contextoLineas}`,
+        "--no-color",
+        "-M",
+        "--end-of-options",
+        shaBase,
+        "HEAD",
+      ],
+      {
+        cwd: rutaNorm,
+        limiteSalidaBytes: LIMITE_SALIDA_OBTENER_DIFF_BYTES,
+      },
+    );
+    asegurarExitoGit(resDiff, "diff");
+    const filtrado =
+      opciones?.excluirLockfiles === false
+        ? resDiff.salidaEstandar
+        : filtrarLockfilesDeDiff(resDiff.salidaEstandar);
+    const maxBytes = opciones?.maxBytes ?? LIMITE_DIFF_BYTES_REVISION;
+    const truncado = truncarDiffUtf8(filtrado, maxBytes);
+    if ((resDiff.bytesDescartadosStdout ?? 0) > 0 && !truncado.includes("[TRUNCADO:")) {
+      return `${truncado}\n[TRUNCADO: la salida cruda de git diff superó el límite de buffer]\n`;
+    }
+    return truncado;
   }
 
   async volverACommit(rutaWorktree: string, commit: string): Promise<void> {
