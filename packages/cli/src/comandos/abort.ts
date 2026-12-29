@@ -11,6 +11,7 @@ import {
   clasificarCodigoError,
   formatearError,
   presentarResultado,
+  validarRunId,
   type ResultadoCLI,
 } from "../salida.js";
 
@@ -44,6 +45,7 @@ export async function ejecutarAbort(
   confirmar: ConfirmarAbort = preguntarConfirmacion,
 ): Promise<ResultadoCLI> {
   try {
+    validarRunId(args.runId);
     const repoDir = resolverRepo(args.repoDir);
     const dirBatuta = dirBatutaDe(repoDir);
     if (!args.yes) {

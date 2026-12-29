@@ -729,5 +729,62 @@ describe("manejadores de la CLI", () => {
     expect(arbol?.estado).toBe("error");
     expect(arbol?.detalle).toMatch(/git status.*128|index corrupto/i);
   });
+
+  it("WP-21b (C-35): status, approve, answer, resume y abort rechazan run_id inválido con código 2", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const entorno = entornoReal();
+    const malo = "../../evil";
+
+    const rStatus = await ejecutarStatus({ runId: malo, repoDir, json: false, debug: false }, entorno);
+    expect(rStatus.codigo).toBe(2);
+    expect(rStatus.texto).toMatch(/Identificador de ejecución inválido/i);
+
+    const rApprove = await ejecutarApprove(
+      { runId: malo, puerta: "H0", repoDir, rechazar: false, soloRegistrar: false, debug: false },
+      entorno,
+    );
+    expect(rApprove.codigo).toBe(2);
+    expect(rApprove.texto).toMatch(/Identificador de ejecución inválido/i);
+
+    const rAnswer = await ejecutarAnswer(
+      { runId: malo, texto: ["hola"], repoDir, debug: false },
+      entorno,
+    );
+    expect(rAnswer.codigo).toBe(2);
+    expect(rAnswer.texto).toMatch(/Identificador de ejecución inválido/i);
+
+    const rResume = await ejecutarResume({ runId: malo, repoDir, debug: false }, entorno);
+    expect(rResume.codigo).toBe(2);
+    expect(rResume.texto).toMatch(/Identificador de ejecución inválido/i);
+
+    let preguntoConfirmacion = false;
+    const rAbort = await ejecutarAbort(
+      { runId: malo, repoDir, yes: false, debug: false },
+      entorno,
+      async () => {
+        preguntoConfirmacion = true;
+        return true;
+      },
+    );
+    expect(rAbort.codigo).toBe(2);
+    expect(rAbort.texto).toMatch(/Identificador de ejecución inválido/i);
+    expect(preguntoConfirmacion).toBe(false);
+  });
+
+  it("WP-21b (C-34): resume preserva código 3 si config.json de la ejecución está corrupto", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const entorno = entornoReal();
+    const runId = "RUN-2026-12-29-001";
+    const { mkdir } = await import("node:fs/promises");
+    const runDir = join(repoDir, ".batuta", "runs", runId);
+    await mkdir(runDir, { recursive: true });
+    await writeFile(join(runDir, "config.json"), JSON.stringify({ proyecto: "x", gates: [] }), "utf8");
+
+    const rResume = await ejecutarResume({ runId, repoDir, debug: false }, entorno);
+    expect(rResume.codigo).toBe(3);
+    expect(rResume.texto).toMatch(/Configuración inválida/i);
+  });
 });
 

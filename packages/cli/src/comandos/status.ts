@@ -13,6 +13,7 @@ import {
   CODIGO_TERMINADA,
   clasificarCodigoError,
   formatearError,
+  validarRunId,
   type ResultadoCLI,
 } from "../salida.js";
 
@@ -105,7 +106,7 @@ async function ejecutarStatusInterno(
     return { texto: lineas.join("\n"), codigo: CODIGO_TERMINADA };
   }
 
-  const ficha = await fichaEstado(entorno, dirBatuta, store, args.runId);
+  const ficha = await fichaEstado(entorno, dirBatuta, store, validarRunId(args.runId));
   if (args.json) {
     return {
       texto: JSON.stringify(StatusJsonSchema.parse(ficha), null, 2),

@@ -10,6 +10,7 @@ import {
   ErrorUsoCLI,
   clasificarCodigoError,
   presentarResultado,
+  validarRunId,
 } from "../src/salida.js";
 
 describe("@batuta/cli", () => {
@@ -77,5 +78,18 @@ describe("@batuta/cli", () => {
     expect(res.codigo).toBe(0);
     expect(res.texto).toMatch(/limpieza parcial/i);
     expect(res.texto).toContain("permiso denegado");
+  });
+
+  it("WP-21b (C-35): validarRunId acepta RUN-AAAA-MM-DD-NNN y rechaza formatos inválidos o traversal", () => {
+    expect(validarRunId("RUN-2026-12-29-001")).toBe("RUN-2026-12-29-001");
+    expect(validarRunId("RUN-2026-12-29-1000")).toBe("RUN-2026-12-29-1000");
+    for (const malo of ["RUN-1", "../../evil", "RUN-2026-12-29-01", "otro"]) {
+      expect(() => validarRunId(malo)).toThrow(ErrorUsoCLI);
+      try {
+        validarRunId(malo);
+      } catch (err) {
+        expect(clasificarCodigoError(err)).toBe(CODIGO_USO);
+      }
+    }
   });
 });

@@ -16,6 +16,7 @@ import {
   clasificarCodigoError,
   formatearError,
   presentarResultado,
+  validarRunId,
   type ResultadoCLI,
 } from "../salida.js";
 
@@ -56,6 +57,7 @@ async function ejecutarApproveInterno(
       `Puerta inválida: "${args.puerta}". Usa una de H0, H1, H2 o H3.`,
     );
   }
+  validarRunId(args.runId);
   const repoDir = resolverRepo(args.repoDir);
   const { dirBatuta, config, motor } = await prepararContinuacion(
     entorno,

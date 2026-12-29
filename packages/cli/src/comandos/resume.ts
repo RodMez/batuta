@@ -7,6 +7,7 @@ import {
   clasificarCodigoError,
   formatearError,
   presentarResultado,
+  validarRunId,
   type ResultadoCLI,
 } from "../salida.js";
 
@@ -22,6 +23,7 @@ export async function ejecutarResume(
   entorno: EntornoCLI,
 ): Promise<ResultadoCLI> {
   try {
+    validarRunId(args.runId);
     const repoDir = resolverRepo(args.repoDir);
     const { dirBatuta, motor } = await prepararContinuacion(
       entorno,
