@@ -7,6 +7,7 @@ import {
   existeProceso,
   generarRunId,
   nombreCheckpoint,
+  obtenerHoraInicioProceso,
   rebuildState,
   rutaBloqueoRun,
   rutaEstado,
@@ -24,6 +25,7 @@ const BATUTA = ".batuta";
 function nuevoStore(opciones?: {
   comprobarProceso?: (pid: number) => boolean;
   equipo?: string;
+  obtenerInicioProceso?: (pid: number) => Promise<string | null>;
 }): {
   fs: SistemaArchivosMemoria;
   reloj: ReturnType<typeof crearRelojFijo>;
@@ -40,6 +42,7 @@ function nuevoStore(opciones?: {
       reloj,
       opciones?.comprobarProceso,
       opciones?.equipo,
+      opciones?.obtenerInicioProceso,
     ),
   };
 }
@@ -407,5 +410,56 @@ describe("almacén de ejecución (CA-1, CA-3, CA-5, CA-6)", () => {
     const soloInicio = `${original.split("\n")[0]!}\n`;
     await fs.escribirArchivo(ruta, soloInicio);
     expect((await store.estado(runId)).estado).toBe("INTAKE");
+  });
+
+  it("WP-19 (C-31): detecta PID reciclado comparando hora_inicio_proceso en el lock", async () => {
+    const inicios = new Map<number, string | null>([
+      [process.pid, "2026-12-29T01:00:00.000Z"],
+      [5555, "2026-12-29T02:00:00.000Z"],
+    ]);
+    const { fs, store } = nuevoStore({
+      comprobarProceso: (p) => p === 5555,
+      equipo: "mi-host",
+      obtenerInicioProceso: async (p) => inicios.get(p) ?? null,
+    });
+    const runId = await store.iniciarEjecucion();
+    const bloqueo = rutaBloqueoRun(BATUTA, runId);
+
+    // Mismo PID y misma hora de inicio -> sigue activo (no se roba el lock)
+    await fs.escribirArchivo(
+      bloqueo,
+      JSON.stringify({
+        pid: 5555,
+        equipo: "mi-host",
+        hora: "2026-12-29T02:00:00.000Z",
+        hora_inicio_proceso: "2026-12-29T02:00:00.000Z",
+      }),
+    );
+    await expect(store.agregar(runId, { tipo: "spec_creada" })).rejects.toThrow(
+      /sigue activo/,
+    );
+
+    // Si no se puede consultar hora de inicio -> falla cerrado
+    inicios.set(5555, null);
+    await expect(store.agregar(runId, { tipo: "spec_creada" })).rejects.toThrow(
+      /sigue activo/,
+    );
+
+    // Si la hora de inicio difiere -> PID reciclado, recupera y deja constancia
+    inicios.set(5555, "2026-12-29T05:00:00.000Z");
+    const ev = await store.agregar(runId, { tipo: "spec_creada" });
+    expect(ev.tipo).toBe("spec_creada");
+    const lectura = await store.leer(runId);
+    expect(lectura.eventos.map((e) => e.tipo)).toEqual([
+      "ejecucion_iniciada",
+      "ejecucion_reanudada",
+      "spec_creada",
+    ]);
+
+    // Smoke test portable de obtenerHoraInicioProceso sobre el proceso actual
+    const propio1 = await obtenerHoraInicioProceso(process.pid);
+    const propio2 = await obtenerHoraInicioProceso(process.pid);
+    expect(propio1).toBe(propio2);
+    expect(propio1 === null || propio1.length > 0).toBe(true);
   });
 });

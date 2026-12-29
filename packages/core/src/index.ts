@@ -150,6 +150,7 @@ export {
   detalleError,
   esNoEncontrado,
   existeProceso,
+  obtenerHoraInicioProceso,
   relojSistema,
   sistemaArchivosNode,
 } from "./sistema.js";

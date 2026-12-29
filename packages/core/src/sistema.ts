@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
   appendFile,
@@ -147,5 +148,87 @@ export function existeProceso(pid: number): boolean {
   }
 
   return true;
+}
+
+let inicioProcesoActualCache: string | null | undefined;
+
+/**
+ * Obtiene la hora de inicio del proceso indicada por el SO (portable
+ * Linux / macOS / Windows sin shell) para detectar reciclaje de PIDs en locks.
+ * Cachea el valor de `process.pid` para evitar llamadas repetidas.
+ * Devuelve `null` si el proceso no existe o no puede consultarse.
+ */
+export async function obtenerHoraInicioProceso(
+  pid: number,
+): Promise<string | null> {
+  if (pid <= 0 || !Number.isInteger(pid)) {
+    return null;
+  }
+  if (pid === process.pid && inicioProcesoActualCache !== undefined) {
+    return inicioProcesoActualCache;
+  }
+
+  let resultado: string | null = null;
+  if (process.platform === "linux") {
+    try {
+      const rutaStat = `/proc/${pid}/stat`;
+      if (existsSync(rutaStat)) {
+        const contenido = readFileSync(rutaStat, "utf8");
+        const finNombre = contenido.lastIndexOf(")");
+        if (finNombre !== -1) {
+          const campos = contenido.slice(finNombre + 2).trim().split(/\s+/);
+          // Tras "(comm) ", el campo starttime (22 global) ocupa el índice 19.
+          const startTicks = campos[19];
+          if (startTicks) {
+            resultado = `linux-ticks:${startTicks}`;
+          }
+        }
+      }
+    } catch {
+      resultado = null;
+    }
+  } else if (process.platform === "win32") {
+    resultado = await new Promise<string | null>((resolve) => {
+      execFile(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
+        ],
+        { windowsHide: true, timeout: 3000 },
+        (error, stdout) => {
+          if (error) {
+            resolve(null);
+            return;
+          }
+          const texto = stdout.trim();
+          resolve(texto.length > 0 ? texto : null);
+        },
+      );
+    });
+  } else if (process.platform === "darwin") {
+    resultado = await new Promise<string | null>((resolve) => {
+      execFile(
+        "ps",
+        ["-o", "lstart=", "-p", String(pid)],
+        { timeout: 3000 },
+        (error, stdout) => {
+          if (error) {
+            resolve(null);
+            return;
+          }
+          const texto = stdout.trim();
+          resolve(texto.length > 0 ? texto : null);
+        },
+      );
+    });
+  }
+
+  if (pid === process.pid) {
+    inicioProcesoActualCache = resultado;
+  }
+  return resultado;
 }
 

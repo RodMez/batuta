@@ -22,6 +22,7 @@ import {
   detalleError,
   esNoEncontrado,
   existeProceso,
+  obtenerHoraInicioProceso,
   relojSistema,
   sistemaArchivosNode,
 } from "./sistema.js";
@@ -139,12 +140,15 @@ export interface InfoBloqueo {
   pid: number;
   equipo: string;
   hora: string;
+  /** Marca de inicio del proceso dueño del lock (detecta reciclaje de PID). */
+  hora_inicio_proceso?: string;
 }
 
 export const InfoBloqueoSchema = z.strictObject({
   pid: z.number().int().positive(),
   equipo: z.string().min(1),
   hora: z.string().min(1),
+  hora_inicio_proceso: z.string().min(1).optional(),
 });
 
 /**
@@ -178,16 +182,18 @@ export interface OpcionesBloqueo {
   reloj?: Reloj;
   comprobarProceso?: (pid: number) => boolean;
   equipo?: string;
+  obtenerInicioProceso?: (pid: number) => Promise<string | null>;
 }
 
 /**
  * Garantía de escritor único por ejecución: un archivo `.lock` con el PID,
- * el equipo y la hora. Si ya existe:
+ * la hora de inicio del proceso (si está disponible), el equipo y la hora.
+ * Si ya existe:
  * - Si es de otro equipo: falla con un mensaje claro.
- * - Si es del mismo equipo y el proceso sigue vivo: falla con un mensaje claro.
- * - Si es del mismo equipo y el proceso ya no existe: se considera obsoleto,
- *   se recupera y se pasa la información previa al llamante para dejar
- *   constancia en el registro.
+ * - Si es del mismo equipo y el proceso sigue vivo con la misma hora de inicio
+ *   (o sin poder verificar reciclaje): falla con un mensaje claro.
+ * - Si el proceso ya no existe o el PID fue reciclado (distinta hora de inicio):
+ *   se considera obsoleto, se recupera y se deja constancia en el registro.
  * El bloqueo se libera siempre en el `finally`.
  */
 async function conBloqueo<T>(
@@ -198,11 +204,16 @@ async function conBloqueo<T>(
 ): Promise<T> {
   const reloj = opciones?.reloj ?? relojSistema;
   const comprobar = opciones?.comprobarProceso ?? existeProceso;
+  const obtenerInicio = opciones?.obtenerInicioProceso ?? obtenerHoraInicioProceso;
   const equipoActual = opciones?.equipo ?? hostname();
+  const inicioPropio = await obtenerInicio(pid);
   const infoActual: InfoBloqueo = {
     pid,
     equipo: equipoActual,
     hora: reloj.ahoraIso(),
+    ...(inicioPropio !== null && inicioPropio.length > 0
+      ? { hora_inicio_proceso: inicioPropio }
+      : {}),
   };
 
   let recuperado: InfoBloqueo | undefined;
@@ -233,9 +244,21 @@ async function conBloqueo<T>(
     }
 
     if (comprobar(infoExistente.pid)) {
-      throw new Error(
-        `No se pudo adquirir el bloqueo ${bloqueo}: el proceso ${infoExistente.pid} en este equipo (${infoExistente.equipo || equipoActual}) sigue activo (bloqueo creado a las ${infoExistente.hora}).`,
-      );
+      let pidReciclado = false;
+      if (infoExistente.hora_inicio_proceso !== undefined) {
+        const inicioExistenteActual = await obtenerInicio(infoExistente.pid);
+        if (
+          inicioExistenteActual !== null &&
+          inicioExistenteActual !== infoExistente.hora_inicio_proceso
+        ) {
+          pidReciclado = true;
+        }
+      }
+      if (!pidReciclado) {
+        throw new Error(
+          `No se pudo adquirir el bloqueo ${bloqueo}: el proceso ${infoExistente.pid} en este equipo (${infoExistente.equipo || equipoActual}) sigue activo (bloqueo creado a las ${infoExistente.hora}).`,
+        );
+      }
     }
 
     // El proceso ya no existe en el mismo equipo: se considera obsoleto y se recupera.
@@ -279,6 +302,7 @@ export class RunStore {
     private readonly reloj: Reloj = relojSistema,
     private readonly comprobarProceso: (pid: number) => boolean = existeProceso,
     private readonly equipo: string = hostname(),
+    private readonly obtenerInicioProceso: (pid: number) => Promise<string | null> = obtenerHoraInicioProceso,
   ) {}
 
   /**
@@ -367,6 +391,7 @@ export class RunStore {
         reloj: this.reloj,
         comprobarProceso: this.comprobarProceso,
         equipo: this.equipo,
+        obtenerInicioProceso: this.obtenerInicioProceso,
       },
     );
   }
