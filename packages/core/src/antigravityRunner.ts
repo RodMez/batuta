@@ -49,6 +49,26 @@ export const LIMITE_LONGITUD_PROMPT_AGY = 4000;
 /** Límite máximo de salida (stdout/stderr) para invocaciones de `agy` (16 MiB). */
 export const LIMITE_SALIDA_BYTES_AGY = 16 * 1024 * 1024;
 
+/** Claves exactas de `contexto.entorno` admitidas por `agy` (allowlist real, C-42). */
+export const VARIABLES_CONTEXTO_AGY_PERMITIDAS: ReadonlySet<string> = new Set([
+  "LANG",
+  "LC_ALL",
+  "TZ",
+  "NO_COLOR",
+  "FORCE_COLOR",
+]);
+
+/** Indica si una clave de `contexto.entorno` está autorizada por la allowlist de `agy`. */
+export function esVariableContextoAgyPermitida(clave: string): boolean {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(clave) || clave.length > 64) {
+    return false;
+  }
+  const upper = clave.toUpperCase();
+  return (
+    upper.startsWith("BATUTA_") || VARIABLES_CONTEXTO_AGY_PERMITIDAS.has(upper)
+  );
+}
+
 /** Configuración inyectable para AntigravityRunner. */
 export interface AntigravityRunnerConfig {
   binPath?: string;
@@ -322,30 +342,12 @@ export class AntigravityRunner implements AgentRunner {
           this.plataforma,
         );
 
-        // Si el contexto suministró variables extra, inyectarlas con allowlist
-        // para no permitir sobrescribir PATH ni variables de sesión (M-5).
+        // Si el contexto suministró variables extra, aplicar allowlist estricta
+        // para no permitir variables arbitrarias ni sobrescribir PATH/sesión (M-5 / C-42).
         if (contexto.entorno) {
           for (const [clave, valor] of Object.entries(contexto.entorno)) {
-            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(clave)) continue;
-            if (clave.length > 64 || valor.length > 4096) continue;
-            const upper = clave.toUpperCase();
-            if (
-              upper === "PATH" ||
-              upper === "PATHEXT" ||
-              upper === "SYSTEMROOT" ||
-              upper === "COMSPEC" ||
-              upper === "TEMP" ||
-              upper === "TMP" ||
-              upper === "HOME" ||
-              upper === "USERPROFILE" ||
-              upper === "APPDATA" ||
-              upper === "LOCALAPPDATA" ||
-              upper === "NODE_OPTIONS" ||
-              upper === "LD_PRELOAD" ||
-              upper === "DYLD_INSERT_LIBRARIES"
-            ) {
-              continue;
-            }
+            if (valor.length > 4096) continue;
+            if (!esVariableContextoAgyPermitida(clave)) continue;
             entornoExtra[clave] = valor;
           }
         }

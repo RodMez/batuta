@@ -366,9 +366,11 @@ export {
 } from "./rutasSeguras.js";
 export {
   AntigravityRunner,
+  esVariableContextoAgyPermitida,
   esWorktreeValido,
   LIMITE_LONGITUD_PROMPT_AGY,
   LIMITE_SALIDA_BYTES_AGY,
+  VARIABLES_CONTEXTO_AGY_PERMITIDAS,
 } from "./antigravityRunner.js";
 export {
   construirEntornoSesionAgy,
