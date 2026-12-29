@@ -33,6 +33,7 @@ export const MotivoFalloAgenteSchema = z.enum([
   "error_herramienta",
   "error_proceso",
   "cuota_agotada",
+  "cuota_no_disponible",
 ]);
 
 export type MotivoFalloAgente = z.infer<typeof MotivoFalloAgenteSchema>;

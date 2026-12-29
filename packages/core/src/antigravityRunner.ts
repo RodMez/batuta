@@ -24,11 +24,18 @@ import {
   EjecutorComandosReal,
   ResultadoComando,
 } from "./commandRunner.js";
-import { CuotaManager, EvaluacionCuota } from "./cuotaManager.js";
+import {
+  CuotaManager,
+  ErrorCuotaNoDisponible,
+  EvaluacionCuota,
+} from "./cuotaManager.js";
 import { ofuscarSecretos } from "./diffPolicy.js";
 
 /** Límite de seguridad de longitud para el prompt pasado por -p (evita límite de ~32k en Windows). */
 export const LIMITE_LONGITUD_PROMPT_AGY = 4000;
+
+/** Límite máximo de salida (stdout/stderr) para invocaciones de `agy` (16 MiB). */
+export const LIMITE_SALIDA_BYTES_AGY = 16 * 1024 * 1024;
 
 /**
  * Devuelve las variables de sesión requeridas por agy según la plataforma del SO (ADR 021, Decisión 4).
@@ -69,6 +76,7 @@ export function construirEntornoSesionAgy(
 export interface AntigravityRunnerConfig {
   binPath?: string;
   timeoutMs?: number;
+  limiteSalidaBytes?: number;
   umbralCuota?: number;
   validarRutaWorktree?: boolean;
   raizWorktrees?: string;
@@ -164,6 +172,7 @@ export { sanitizarTaskIdParaArchivo };
 export class AntigravityRunner implements AgentRunner {
   private binPath: string;
   private timeoutMs: number;
+  private limiteSalidaBytes: number;
   private umbralCuota: number;
   private validarWorktree: boolean;
   private raizWorktrees?: string;
@@ -178,6 +187,7 @@ export class AntigravityRunner implements AgentRunner {
   ) {
     this.binPath = config?.binPath ?? "agy";
     this.timeoutMs = config?.timeoutMs ?? 300_000;
+    this.limiteSalidaBytes = config?.limiteSalidaBytes ?? LIMITE_SALIDA_BYTES_AGY;
     this.umbralCuota = config?.umbralCuota ?? 0.05;
     this.validarWorktree = config?.validarRutaWorktree ?? true;
     this.raizWorktrees = config?.raizWorktrees;
@@ -249,8 +259,22 @@ export class AntigravityRunner implements AgentRunner {
         this.umbralCuota,
       );
     } catch (error) {
-      // Si la consulta de cuota falla, es un error real del sistema
       const errTexto = error instanceof Error ? error.message : String(error);
+      if (error instanceof ErrorCuotaNoDisponible) {
+        await this.guardarLog(rutaLog, `[CUOTA NO DISPONIBLE PROACTIVA] ${errTexto}`);
+        return {
+          exito: false,
+          output: null,
+          motivoFallo: "cuota_no_disponible",
+          uso: { tokensEntrada: 0, tokensSalida: 0, turnos: 0 },
+          costoEstimado: { montoUsd: null, desconocido: true },
+          modeloEfectivo: contexto.modelo,
+          duracionMs: Date.now() - inicio,
+          rutaLog,
+          reintentos: 0,
+        };
+      }
+      // Si el error no es indisponibilidad de /usage (p. ej. catálogo incompleto), es error real
       await this.guardarLog(rutaLog, `[ERROR CUOTA PROACTIVA] ${errTexto}`);
       return {
         exito: false,
@@ -351,6 +375,7 @@ export class AntigravityRunner implements AgentRunner {
         return this.ejecutor.ejecutarArgs(this.binPath, args, {
           cwd: contexto.directorioTrabajo,
           timeoutMs: timeoutEfectivo,
+          limiteSalidaBytes: this.limiteSalidaBytes,
           entornoExtra,
         });
       };
@@ -454,6 +479,7 @@ export class AntigravityRunner implements AgentRunner {
       const interpretacion = this.interpretarSalidaAgy(
         resultadoCmd.salidaEstandar,
         tipoEsquema,
+        resultadoCmd.bytesDescartadosStdout,
       );
 
       // Control del límite de pasos (turnos) si se definieron
@@ -519,6 +545,7 @@ export class AntigravityRunner implements AgentRunner {
   private interpretarSalidaAgy(
     salidaEstandar: string,
     tipoEsquema: TipoEsquemaSalida = "default",
+    bytesDescartadosStdout?: number,
   ): {
     exito: boolean;
     agentOutput: AgentOutput | null;
@@ -527,6 +554,16 @@ export class AntigravityRunner implements AgentRunner {
     uso: UsoAgente;
     errorValidacion?: string;
   } {
+    if ((bytesDescartadosStdout ?? 0) > 0) {
+      return {
+        exito: false,
+        agentOutput: null,
+        motivoFallo: "salida_invalida",
+        uso: { tokensEntrada: 0, tokensSalida: 0, turnos: 0 },
+        errorValidacion: `Salida JSON de agy truncada: se descartaron ${bytesDescartadosStdout} bytes al superar el límite de ${this.limiteSalidaBytes} bytes.`,
+      };
+    }
+
     let rawJson: Record<string, unknown>;
     try {
       rawJson = JSON.parse(salidaEstandar.trim()) as Record<string, unknown>;

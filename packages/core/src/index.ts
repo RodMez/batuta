@@ -361,6 +361,7 @@ export {
   construirEntornoSesionAgy,
   esWorktreeValido,
   LIMITE_LONGITUD_PROMPT_AGY,
+  LIMITE_SALIDA_BYTES_AGY,
   obtenerVariablesSesionAgy,
   VARIABLES_ENTORNO_AGY,
 } from "./antigravityRunner.js";
