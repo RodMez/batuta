@@ -13,6 +13,7 @@ import {
   AgentRunner,
   AgentRunResult,
   calcularCostoEstimado,
+  CapacidadesRunner,
   CostoEstimado,
   MotivoFalloAgente,
   obtenerJsonSchemaSalida,
@@ -30,6 +31,17 @@ import {
   EvaluacionCuota,
 } from "./cuotaManager.js";
 import { ofuscarSecretos } from "./diffPolicy.js";
+import {
+  construirEntornoSesionAgy,
+  obtenerVariablesSesionAgy,
+  VARIABLES_ENTORNO_AGY,
+} from "./entornoAgy.js";
+
+export {
+  construirEntornoSesionAgy,
+  obtenerVariablesSesionAgy,
+  VARIABLES_ENTORNO_AGY,
+};
 
 /** Límite de seguridad de longitud para el prompt pasado por -p (evita límite de ~32k en Windows). */
 export const LIMITE_LONGITUD_PROMPT_AGY = 4000;
@@ -37,39 +49,24 @@ export const LIMITE_LONGITUD_PROMPT_AGY = 4000;
 /** Límite máximo de salida (stdout/stderr) para invocaciones de `agy` (16 MiB). */
 export const LIMITE_SALIDA_BYTES_AGY = 16 * 1024 * 1024;
 
-/**
- * Devuelve las variables de sesión requeridas por agy según la plataforma del SO (ADR 021, Decisión 4).
- * - En Windows ('win32'): USERPROFILE, APPDATA, LOCALAPPDATA
- * - En Linux / macOS: HOME
- */
-export function obtenerVariablesSesionAgy(
-  plataforma: NodeJS.Platform = process.platform,
-): readonly string[] {
-  if (plataforma === "win32") {
-    return ["USERPROFILE", "APPDATA", "LOCALAPPDATA"];
-  }
-  return ["HOME"];
-}
+/** Claves exactas de `contexto.entorno` admitidas por `agy` (allowlist real, C-42). */
+export const VARIABLES_CONTEXTO_AGY_PERMITIDAS: ReadonlySet<string> = new Set([
+  "LANG",
+  "LC_ALL",
+  "TZ",
+  "NO_COLOR",
+  "FORCE_COLOR",
+]);
 
-/** @deprecated Constante legada fijada a win32; usa obtenerVariablesSesionAgy(plataforma). */
-export const VARIABLES_ENTORNO_AGY: readonly string[] = obtenerVariablesSesionAgy("win32");
-
-/**
- * Construye el entorno mínimo de sesión OAuth para `agy`
- * copiando desde envOrigen las variables de obtenerVariablesSesionAgy.
- */
-export function construirEntornoSesionAgy(
-  plataforma: NodeJS.Platform = process.platform,
-  envOrigen: NodeJS.ProcessEnv = process.env,
-): Record<string, string> {
-  const entorno: Record<string, string> = {};
-  for (const clave of obtenerVariablesSesionAgy(plataforma)) {
-    const valor = envOrigen[clave];
-    if (valor !== undefined) {
-      entorno[clave] = valor;
-    }
+/** Indica si una clave de `contexto.entorno` está autorizada por la allowlist de `agy`. */
+export function esVariableContextoAgyPermitida(clave: string): boolean {
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(clave) || clave.length > 64) {
+    return false;
   }
-  return entorno;
+  const upper = clave.toUpperCase();
+  return (
+    upper.startsWith("BATUTA_") || VARIABLES_CONTEXTO_AGY_PERMITIDAS.has(upper)
+  );
 }
 
 /** Configuración inyectable para AntigravityRunner. */
@@ -166,6 +163,11 @@ export { sanitizarTaskIdParaArchivo };
  * en modo headless con --sandbox y --output-format json (ADR 021).
  */
 export class AntigravityRunner implements AgentRunner {
+  readonly capacidades: CapacidadesRunner = {
+    contextoEnArchivos: true,
+    limitePromptChars: LIMITE_LONGITUD_PROMPT_AGY,
+    usaTimeoutRunner: true,
+  };
   private binPath: string;
   private timeoutMs: number;
   private limiteSalidaBytes: number;
@@ -340,30 +342,12 @@ export class AntigravityRunner implements AgentRunner {
           this.plataforma,
         );
 
-        // Si el contexto suministró variables extra, inyectarlas con allowlist
-        // para no permitir sobrescribir PATH ni variables de sesión (M-5).
+        // Si el contexto suministró variables extra, aplicar allowlist estricta
+        // para no permitir variables arbitrarias ni sobrescribir PATH/sesión (M-5 / C-42).
         if (contexto.entorno) {
           for (const [clave, valor] of Object.entries(contexto.entorno)) {
-            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(clave)) continue;
-            if (clave.length > 64 || valor.length > 4096) continue;
-            const upper = clave.toUpperCase();
-            if (
-              upper === "PATH" ||
-              upper === "PATHEXT" ||
-              upper === "SYSTEMROOT" ||
-              upper === "COMSPEC" ||
-              upper === "TEMP" ||
-              upper === "TMP" ||
-              upper === "HOME" ||
-              upper === "USERPROFILE" ||
-              upper === "APPDATA" ||
-              upper === "LOCALAPPDATA" ||
-              upper === "NODE_OPTIONS" ||
-              upper === "LD_PRELOAD" ||
-              upper === "DYLD_INSERT_LIBRARIES"
-            ) {
-              continue;
-            }
+            if (valor.length > 4096) continue;
+            if (!esVariableContextoAgyPermitida(clave)) continue;
             entornoExtra[clave] = valor;
           }
         }

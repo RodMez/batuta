@@ -150,6 +150,7 @@ export {
   detalleError,
   esNoEncontrado,
   existeProceso,
+  obtenerHoraInicioProceso,
   relojSistema,
   sistemaArchivosNode,
 } from "./sistema.js";
@@ -163,7 +164,12 @@ export {
   RunStatusSchema,
 } from "./state.js";
 export type { Puerta, RunState, RunStatus } from "./state.js";
-export { formatZodError, stringifyIssuePath } from "./validation.js";
+export {
+  formatZodError,
+  stringifyIssuePath,
+  VERSION_ESQUEMA_SOPORTADA,
+  VersionEsquemaSchema,
+} from "./validation.js";
 export {
   BufferTruncado,
   construirEntornoLimpio,
@@ -346,6 +352,7 @@ export type {
   AgentCallContext,
   AgentRunner,
   AgentRunResult,
+  CapacidadesRunner,
   CostoEstimado,
   InvocacionClaudeCodeParams,
   LimitesLlamada,
@@ -359,13 +366,17 @@ export {
 } from "./rutasSeguras.js";
 export {
   AntigravityRunner,
-  construirEntornoSesionAgy,
+  esVariableContextoAgyPermitida,
   esWorktreeValido,
   LIMITE_LONGITUD_PROMPT_AGY,
   LIMITE_SALIDA_BYTES_AGY,
+  VARIABLES_CONTEXTO_AGY_PERMITIDAS,
+} from "./antigravityRunner.js";
+export {
+  construirEntornoSesionAgy,
   obtenerVariablesSesionAgy,
   VARIABLES_ENTORNO_AGY,
-} from "./antigravityRunner.js";
+} from "./entornoAgy.js";
 export type {
   AntigravityRunnerConfig,
   AntigravityRunnerDeps,

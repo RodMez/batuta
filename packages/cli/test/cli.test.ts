@@ -1,4 +1,7 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { sistemaArchivosNode, type SistemaArchivos } from "@batuta/core";
+import { leerReglasRepo } from "../src/contexto.js";
 import { CLI_VERSION, createProgram } from "../src/index.js";
 import {
   CODIGO_ESTADO_CORRUPTO,
@@ -91,5 +94,21 @@ describe("@batuta/cli", () => {
         expect(clasificarCodigoError(err)).toBe(CODIGO_USO);
       }
     }
+  });
+
+  it("WP-18 (C-29): leerReglasRepo usa el SistemaArchivos inyectado", async () => {
+    const archivos = new Map<string, string>([
+      [join("repo-mem", "AGENTS.md"), "# Reglas demo\n"],
+    ]);
+    const fsMem: SistemaArchivos = {
+      ...sistemaArchivosNode,
+      leerArchivo: async (ruta: string) => {
+        const val = archivos.get(ruta);
+        if (val === undefined) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+        return val;
+      },
+    };
+    expect(await leerReglasRepo("repo-mem", fsMem)).toBe("# Reglas demo\n");
+    expect(await leerReglasRepo("repo-vacio", fsMem)).toMatch(/Sin reglas de repositorio/);
   });
 });

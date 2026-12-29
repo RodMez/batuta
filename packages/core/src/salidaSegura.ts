@@ -9,28 +9,47 @@ export interface OpcionesSanitizarSalida {
 
 /**
  * Recorta los primeros `maxBytes` bytes de un Buffer UTF-8 sin partir un
- * carácter multibyte en el borde derecho.
+ * carácter multibyte en el borde derecho (incluidos buffers cuyo final ya
+ * quedó truncado al dividir en chunks).
  */
-function cortarCabezaUtf8(buf: Buffer, maxBytes: number): Buffer {
+export function cortarCabezaUtf8(buf: Buffer, maxBytes: number): Buffer {
   if (maxBytes <= 0) return Buffer.alloc(0);
-  if (buf.length <= maxBytes) return buf;
-  let fin = maxBytes;
-  // Si el byte en `fin` es un byte de continuación (10xxxxxx), retroceder al inicio del codepoint.
-  while (fin > 0 && (buf[fin]! & 0xc0) === 0x80) {
-    fin -= 1;
+  let fin = Math.min(buf.length, maxBytes);
+  if (fin < buf.length) {
+    // Si el byte en `fin` es un byte de continuación (10xxxxxx), retroceder al inicio del codepoint.
+    while (fin > 0 && (buf[fin]! & 0xc0) === 0x80) {
+      fin -= 1;
+    }
+    return buf.subarray(0, fin);
+  }
+  if (fin === 0) return buf;
+  // Verificar que el último codepoint no esté incompleto respecto a su byte líder.
+  let inicioUltimo = fin - 1;
+  while (inicioUltimo >= 0 && (buf[inicioUltimo]! & 0xc0) === 0x80) {
+    inicioUltimo -= 1;
+  }
+  if (inicioUltimo >= 0) {
+    const lead = buf[inicioUltimo]!;
+    let esperado = 1;
+    if ((lead & 0xe0) === 0xc0) esperado = 2;
+    else if ((lead & 0xf0) === 0xe0) esperado = 3;
+    else if ((lead & 0xf8) === 0xf0) esperado = 4;
+    if (fin - inicioUltimo < esperado) {
+      fin = inicioUltimo;
+    }
   }
   return buf.subarray(0, fin);
 }
 
 /**
  * Recorta los últimos `maxBytes` bytes de un Buffer UTF-8 sin partir un
- * carácter multibyte en el borde izquierdo.
+ * carácter multibyte en el borde izquierdo (incluidos buffers cuyo inicio
+ * ya fue recortado por chunks).
  */
-function cortarColaUtf8(buf: Buffer, maxBytes: number): Buffer {
+export function cortarColaUtf8(buf: Buffer, maxBytes: number): Buffer {
   if (maxBytes <= 0) return Buffer.alloc(0);
-  if (buf.length <= maxBytes) return buf;
-  let inicio = buf.length - maxBytes;
-  // Si el byte en `inicio` es de continuación (10xxxxxx), avanzar hasta el siguiente codepoint completo.
+  let inicio = buf.length > maxBytes ? buf.length - maxBytes : 0;
+  // Avanzar si `inicio` cae en bytes de continuación (10xxxxxx).
   while (inicio < buf.length && (buf[inicio]! & 0xc0) === 0x80) {
     inicio += 1;
   }

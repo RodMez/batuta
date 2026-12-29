@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { parse as parseYaml } from "yaml";
-import { formatZodError } from "./validation.js";
+import { formatZodError, VersionEsquemaSchema } from "./validation.js";
 
 /**
  * Alias de modelo con nombre completo, ventana y precios opcionales
@@ -253,7 +253,7 @@ const DEFAULT_NOTIFICACIONES: {
  */
 export const BatutaConfigSchema = z
   .strictObject({
-    version_esquema: z.number().int().min(1).default(1),
+    version_esquema: VersionEsquemaSchema,
     proyecto: z.string().min(1),
     preparacion: z.array(z.string().min(1)).default([]),
     entorno_gates: z.record(z.string(), z.string()).default({}),

@@ -80,4 +80,27 @@ describe("lector del registro (CA-2)", () => {
     const lectura = await leerRegistro(fs, rutaEventos(".batuta", "RUN-x"));
     expect(lectura).toEqual({ eventos: [], truncado: false });
   });
+
+  it("WP-19 (C-31): ignora líneas vacías y conserva el número de línea real en errores", () => {
+    const texto = [
+      serializeEvent(eventoBase()),
+      "",
+      "   \r",
+      serializeEvent(eventoBase({ id: "E-000002", tipo: "spec_creada" })),
+    ]
+      .join("\n")
+      .concat("\n");
+    const lectura = leerTextoRegistro(texto);
+    expect(lectura.truncado).toBe(false);
+    expect(lectura.eventos.map((e) => e.id)).toEqual(["E-000001", "E-000002"]);
+
+    const conError = [
+      serializeEvent(eventoBase()),
+      "",
+      "{mal}",
+    ]
+      .join("\n")
+      .concat("\n");
+    expect(() => leerTextoRegistro(conError)).toThrow(/línea 3/);
+  });
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { formatZodError } from "./validation.js";
+import { formatZodError, VersionEsquemaSchema } from "./validation.js";
 
 /**
  * Estados del ciclo de vida (sección 4): flujo INTAKE→SPEC→PLAN→
@@ -43,7 +43,7 @@ export const PuertaSchema = z.enum(PUERTAS);
  */
 export const RunStateSchema = z
   .strictObject({
-    version_esquema: z.number().int().min(1).default(1),
+    version_esquema: VersionEsquemaSchema,
     run_id: z.string().min(1),
     estado: RunStatusSchema,
     puerta_pendiente: PuertaSchema.nullable().default(null),

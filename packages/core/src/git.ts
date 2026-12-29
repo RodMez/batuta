@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { EjecutorComandos, ResultadoComando } from "./commandRunner.js";
 import { EjecutorComandosReal } from "./commandRunner.js";
 import type { CambioArchivo } from "./diffPolicy.js";
@@ -753,28 +754,39 @@ export class ModuloGitReal implements ModuloGit {
     const nombre = identidad?.nombre ?? IDENTIDAD_BATUTA_POR_DEFECTO.nombre;
     const email = identidad?.email ?? IDENTIDAD_BATUTA_POR_DEFECTO.email;
 
-    // Crear el commit con identidad propia inyectada sin tocar git config del usuario
-    const resCommit = await this.ejecutor.ejecutarArgs(
-      "git",
-      [
-        "-c",
-        `user.name=${nombre}`,
-        "-c",
-        `user.email=${email}`,
-        "commit",
-        "-m",
-        mensaje,
-      ],
-      {
-        cwd: rutaNorm,
-        entornoExtra: {
-          GIT_AUTHOR_NAME: nombre,
-          GIT_AUTHOR_EMAIL: email,
-          GIT_COMMITTER_NAME: nombre,
-          GIT_COMMITTER_EMAIL: email,
+    // Crear el commit aislado de hooks y firma GPG del usuario sin tocar git config
+    const dirHooksVacio = await mkdtemp(join(tmpdir(), "batuta-hooks-vacios-"));
+    let resCommit: ResultadoComando;
+    try {
+      resCommit = await this.ejecutor.ejecutarArgs(
+        "git",
+        [
+          "-c",
+          `user.name=${nombre}`,
+          "-c",
+          `user.email=${email}`,
+          "-c",
+          `core.hooksPath=${dirHooksVacio}`,
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "--no-verify",
+          "-m",
+          mensaje,
+        ],
+        {
+          cwd: rutaNorm,
+          entornoExtra: {
+            GIT_AUTHOR_NAME: nombre,
+            GIT_AUTHOR_EMAIL: email,
+            GIT_COMMITTER_NAME: nombre,
+            GIT_COMMITTER_EMAIL: email,
+          },
         },
-      },
-    );
+      );
+    } finally {
+      await rm(dirHooksVacio, { recursive: true, force: true }).catch(() => undefined);
+    }
 
     if (resCommit.codigoSalida !== 0) {
       throw new Error(

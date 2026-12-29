@@ -1001,5 +1001,70 @@ describe("AntigravityRunner (Hito 8 - ADR 021)", () => {
     expect(res.motivoFallo).toBe("error_proceso");
     expect(cuotaConsultada).toBe(false);
   });
+
+  it("WP-18 (C-39): AntigravityRunner declara sus capacidades explícitamente", () => {
+    const runner = new AntigravityRunner();
+    expect(runner.capacidades).toEqual({
+      contextoEnArchivos: true,
+      limitePromptChars: LIMITE_LONGITUD_PROMPT_AGY,
+      usaTimeoutRunner: true,
+    });
+  });
+
+  it("WP-22 (C-42): aplica allowlist real en contexto.entorno rechazando claves arbitrarias", async () => {
+    let entornoCapturado: Record<string, string> | undefined;
+    const ejecutorMock: EjecutorComandos = {
+      ejecutarArgs: async (_cmd, _args, opciones) => {
+        entornoCapturado = opciones?.entornoExtra;
+        return {
+          codigoSalida: 0,
+          salidaEstandar: JSON.stringify({
+            status: "SUCCESS",
+            structured_output: OUTPUT_VALIDO,
+          }),
+          salidaError: "",
+          duracionMs: 10,
+          timeoutVencido: false,
+        };
+      },
+      ejecutar: async () => {
+        throw new Error("No debe llamar");
+      },
+    };
+    const cuotaManagerMock = {
+      verificarCuotaModelo: async () => ({
+        suficiente: true,
+        bucketsBajoUmbral: [],
+        resetTimeMasTardio: null,
+      }),
+    } as unknown as CuotaManager;
+    const runner = new AntigravityRunner(
+      { validarRutaWorktree: false },
+      { ejecutor: ejecutorMock, cuotaManager: cuotaManagerMock },
+    );
+    await runner.ejecutar(INPUT_TEST, {
+      ...CONTEXTO_TEST,
+      entorno: {
+        BATUTA_FIXTURE: "ok",
+        NO_COLOR: "1",
+        TZ: "UTC",
+        GIT_SSH_COMMAND: "evil",
+        BASH_ENV: "/tmp/evil.sh",
+        HTTP_PROXY: "http://evil",
+        PYTHONSTARTUP: "/tmp/evil.py",
+        PERL5OPT: "-e evil",
+        CLAVE_ARBITRARIA: "no",
+      },
+    });
+    expect(entornoCapturado?.BATUTA_FIXTURE).toBe("ok");
+    expect(entornoCapturado?.NO_COLOR).toBe("1");
+    expect(entornoCapturado?.TZ).toBe("UTC");
+    expect(entornoCapturado?.GIT_SSH_COMMAND).toBeUndefined();
+    expect(entornoCapturado?.BASH_ENV).toBeUndefined();
+    expect(entornoCapturado?.HTTP_PROXY).toBeUndefined();
+    expect(entornoCapturado?.PYTHONSTARTUP).toBeUndefined();
+    expect(entornoCapturado?.PERL5OPT).toBeUndefined();
+    expect(entornoCapturado?.CLAVE_ARBITRARIA).toBeUndefined();
+  });
 });
 

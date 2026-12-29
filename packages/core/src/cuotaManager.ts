@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { construirEntornoSesionAgy } from "./antigravityRunner.js";
 import { EjecutorComandos, EjecutorComandosReal } from "./commandRunner.js";
+import { construirEntornoSesionAgy } from "./entornoAgy.js";
 import { detalleError, relojSistema, type Reloj } from "./sistema.js";
 import { formatZodError } from "./validation.js";
 

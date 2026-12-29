@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { RunStateSchema } from "./state.js";
-import { formatZodError } from "./validation.js";
+import { formatZodError, VersionEsquemaSchema } from "./validation.js";
 
 /**
  * Checkpoint (`checkpoints/`, sección 3.1): estado serializado al completar
@@ -8,7 +8,7 @@ import { formatZodError } from "./validation.js";
  * commit de Git (texto libre; Git llega en el hito 4, hasta entonces null).
  */
 export const CheckpointSchema = z.strictObject({
-  version_esquema: z.number().int().min(1).default(1),
+  version_esquema: VersionEsquemaSchema,
   run_id: z.string().min(1),
   ultimo_evento: z.number().int().min(0),
   estado: RunStateSchema,

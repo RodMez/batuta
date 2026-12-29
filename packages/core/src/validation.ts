@@ -1,4 +1,14 @@
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
+
+/** Versión actual soportada para los esquemas persistidos (`version_esquema`). */
+export const VERSION_ESQUEMA_SOPORTADA = 1 as const;
+
+/** Esquema estricto para `version_esquema`: rechaza versiones futuras o desconocidas. */
+export const VersionEsquemaSchema = z
+  .literal(VERSION_ESQUEMA_SOPORTADA, {
+    error: `version_esquema no soportada (solo se admite ${VERSION_ESQUEMA_SOPORTADA})`,
+  })
+  .default(VERSION_ESQUEMA_SOPORTADA);
 
 type IssuePathSegment = string | number | symbol;
 

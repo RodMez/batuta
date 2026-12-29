@@ -509,4 +509,58 @@ describe("motorArchitect (Hito 8 / ADR 026)", () => {
     expect(r1.resultado).toBe("terminada");
     expect((await leerProgreso(fs, dirBatuta, r0.runId)).pausaCuota).toBeUndefined();
   });
+
+  it("WP-18 (C-39): usa contexto en archivos y límite de prompt según capacidades del runner", async () => {
+    let promptVisto = "";
+    const runner: AgentRunner = {
+      capacidades: {
+        contextoEnArchivos: true,
+        limitePromptChars: 1000,
+      },
+      async ejecutar(_i, ctx) {
+        promptVisto = ctx.prompt;
+        return baseResultado({
+          exito: false,
+          motivoFallo: "error_proceso",
+          uso: { tokensEntrada: 0, tokensSalida: 0, turnos: 0 },
+        });
+      },
+    };
+    const { motor, fs, dirBatuta } = montar(runner, async () => []);
+    const config = parseBatutaConfig({
+      ...(configCompleta(false) as unknown as Record<string, unknown>),
+      directorio_worktrees: "/worktrees",
+    });
+    const res = await motor.iniciar({
+      config,
+      briefContenido: "# Brief capacidades\n",
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta,
+    });
+    expect(promptVisto).toContain(".batuta/contexto/brief.md");
+    expect(fs.verArchivo(`/worktrees/${res.runId}/.batuta/contexto/brief.md`)).toBe(
+      "# Brief capacidades\n",
+    );
+
+    // También aplica limitePromptChars declarado por el runner
+    let llamado = false;
+    const runnerCorto: AgentRunner = {
+      capacidades: { contextoEnArchivos: true, limitePromptChars: 10 },
+      async ejecutar() {
+        llamado = true;
+        throw new Error("No debe invocarse");
+      },
+    };
+    const m2 = montar(runnerCorto, async () => []);
+    const r2 = await m2.motor.iniciar({
+      config,
+      briefContenido: "# Brief corto\n",
+      reglasRepo: "reglas",
+      directorioRepo: "/repo",
+      dirBatuta: m2.dirBatuta,
+    });
+    expect(r2.resultado).toBe("fallida");
+    expect(llamado).toBe(false);
+  });
 });

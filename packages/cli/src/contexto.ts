@@ -1,4 +1,3 @@
-import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   AntigravityRunner,
@@ -65,9 +64,12 @@ export function dirBatutaDe(repoDir: string): string {
 }
 
 /** Reglas del repositorio (`AGENTS.md`) o texto alternativo claro. */
-export async function leerReglasRepo(repoDir: string): Promise<string> {
+export async function leerReglasRepo(
+  repoDir: string,
+  fs: SistemaArchivos = sistemaArchivosNode,
+): Promise<string> {
   try {
-    return await readFile(join(repoDir, "AGENTS.md"), "utf8");
+    return await fs.leerArchivo(join(repoDir, "AGENTS.md"));
   } catch {
     return "Sin reglas de repositorio (falta AGENTS.md).";
   }
@@ -143,7 +145,7 @@ export function crearRunner(
   guion?: GuionSimulado,
   desde = 0,
 ): AgentRunner {
-  if (guion) return new RunnerGuionado(guion, desde);
+  if (guion) return new RunnerGuionado(guion, desde, entorno.fs);
   const tipo = resolverTipoRunner(config);
   if (tipo === "antigravity") {
     const preciosModelos: Record<string, { entrada?: number; salida?: number }> = {};

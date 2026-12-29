@@ -470,8 +470,13 @@ describe("ModuloGitReal", () => {
       await git.eliminarWorktree(info.ruta);
     });
 
-    it("un hook de pre-commit bloqueante sigue bloqueando aunque el mensaje intente inyectar --no-verify", { timeout: 60000 }, async () => {
+    it("WP-22 (C-36): aisla commit de hooks y firma GPG y guarda mensajes con flags literalmente", { timeout: 60000 }, async () => {
       const { repoDir, git } = await crearRepoTemporal("precommit-hook");
+      const ejecutor = new EjecutorComandosReal();
+      // Configurar firma GPG obligatoria con binario inexistente para probar commit.gpgsign=false
+      await ejecutor.ejecutarArgs("git", ["config", "commit.gpgsign", "true"], { cwd: repoDir });
+      await ejecutor.ejecutarArgs("git", ["config", "gpg.program", "gpg-inexistente-batuta"], { cwd: repoDir });
+
       const info = await git.crearWorktree(repoDir, "run-hook");
 
       // Instalar un pre-commit hook bloqueante en el repositorio principal
@@ -484,15 +489,20 @@ describe("ModuloGitReal", () => {
 
       await writeFile(join(info.ruta, "archivo.txt"), "codigo", "utf8");
 
-      // Intento de inyección: un mensaje que contiene --no-verify para burlar el hook
-      const mensajeInyeccion = 'subtarea" --no-verify -m "extra';
+      // Mensaje con intento de inyección de flags de git
+      const mensajeInyeccion = 'subtarea" --author="Evil <evil@example.com>" -m "extra';
 
-      // Debe fallar porque --no-verify se pasa como argumento de -m y no como opción de git
-      await expect(
-        git.confirmarSubtarea(info.ruta, mensajeInyeccion),
-      ).rejects.toThrow();
+      // WP-22 (C-36): --no-verify + core.hooksPath vacío + commit.gpgsign=false
+      // impiden ejecutar hooks arbitrarios o fallar por GPG; el mensaje sigue como dato.
+      const resCommit = await git.confirmarSubtarea(info.ruta, mensajeInyeccion);
+      expect(resCommit.creado).toBe(true);
+      expect(resCommit.hash).toBeTruthy();
 
-      // Desactivar el hook para permitir limpieza limpia
+      const resLog = await ejecutor.ejecutarArgs("git", ["log", "-1", "--format=%B"], { cwd: info.ruta });
+      expect(resLog.salidaEstandar.trim()).toBe(mensajeInyeccion);
+      const resAutor = await ejecutor.ejecutarArgs("git", ["log", "-1", "--format=%an <%ae>"], { cwd: info.ruta });
+      expect(resAutor.salidaEstandar.trim()).toBe("Batuta <batuta@localhost>");
+
       await rm(hookPath, { force: true });
       await git.eliminarWorktree(info.ruta);
     });
