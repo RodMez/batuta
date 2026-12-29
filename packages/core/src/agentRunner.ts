@@ -133,8 +133,19 @@ export function validarSalidaSegunTipo(
   return { ok: true, agentOutput: r.data, structuredOutput: r.data };
 }
 
+/** Capacidades declaradas por un runner para desacoplar al motor de tipos concretos. */
+export interface CapacidadesRunner {
+  /** Escribe contexto en `.batuta/contexto/` y usa prompts cortos en lugar de incrustar docs. */
+  contextoEnArchivos?: boolean;
+  /** Límite máximo de longitud del prompt (p. ej. flag `-p` de `agy` en Windows). */
+  limitePromptChars?: number;
+  /** Prefiere `config.runner.timeout_seg` sobre `config.limites.timeout_comando_seg`. */
+  usaTimeoutRunner?: boolean;
+}
+
 /** Interfaz inyectable común a todo runner de agentes. */
 export interface AgentRunner {
+  readonly capacidades?: CapacidadesRunner;
   ejecutar(
     input: AgentInput,
     contexto: AgentCallContext,

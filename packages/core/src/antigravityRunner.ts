@@ -13,6 +13,7 @@ import {
   AgentRunner,
   AgentRunResult,
   calcularCostoEstimado,
+  CapacidadesRunner,
   CostoEstimado,
   MotivoFalloAgente,
   obtenerJsonSchemaSalida,
@@ -142,6 +143,11 @@ export { sanitizarTaskIdParaArchivo };
  * en modo headless con --sandbox y --output-format json (ADR 021).
  */
 export class AntigravityRunner implements AgentRunner {
+  readonly capacidades: CapacidadesRunner = {
+    contextoEnArchivos: true,
+    limitePromptChars: LIMITE_LONGITUD_PROMPT_AGY,
+    usaTimeoutRunner: true,
+  };
   private binPath: string;
   private timeoutMs: number;
   private limiteSalidaBytes: number;

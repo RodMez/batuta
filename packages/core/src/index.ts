@@ -346,6 +346,7 @@ export type {
   AgentCallContext,
   AgentRunner,
   AgentRunResult,
+  CapacidadesRunner,
   CostoEstimado,
   InvocacionClaudeCodeParams,
   LimitesLlamada,

@@ -1,15 +1,12 @@
 import { dirname, join } from "node:path";
-import {
-  esWorktreeValido,
-  LIMITE_LONGITUD_PROMPT_AGY,
-} from "./antigravityRunner.js";
+import { esWorktreeValido } from "./antigravityRunner.js";
 import { resolverDirectorioWorktrees } from "./git.js";
 import type { AgentRole } from "./agentContract.js";
 import type { AgentInput } from "./agentContract.js";
 import type { AgentCallContext } from "./agentRunner.js";
 import { calcularCostoEstimado } from "./agentRunner.js";
 import type { BatutaConfig } from "./config.js";
-import { resolverTipoRunner, seleccionarGatesPorFase } from "./config.js";
+import { seleccionarGatesPorFase } from "./config.js";
 import type { CambioArchivo } from "./diffPolicy.js";
 import { evaluarDiff, normalizarRutaDiff } from "./diffPolicy.js";
 import type { ResultadoGate } from "./gatesRunner.js";
@@ -132,15 +129,17 @@ export async function ejecutarSubtarea(
     const ultimoInforme =
       sub.informes.length > 0 ? sub.informes[sub.informes.length - 1]! : "";
 
-    const tipoRunner = resolverTipoRunner(config);
+    const capacidades = deps.runner.capacidades;
+    const usaContextoEnArchivos = capacidades?.contextoEnArchivos === true;
+    const limitePromptChars = capacidades?.limitePromptChars;
     // Raíz unificada con git.ts: mismo cálculo que crearWorktree.
     const raizWorktrees = resolverDirectorioWorktrees(
       dirname(dirBatuta),
       config.directorio_worktrees,
     );
 
-    // Contexto en archivos solo para antigravity (ADR 021 Dec. 6): evita I/O
-    // inútil en claude-code y archivos feedback/AGENTS obsoletos entre intentos.
+    // Contexto en archivos solo si el runner lo declara (ADR 021 Dec. 6 / WP-18):
+    // evita I/O inútil y archivos feedback/AGENTS obsoletos entre intentos.
     let contextoArchivos: {
       specRutaRel: string;
       planRutaRel: string;
@@ -148,7 +147,7 @@ export async function ejecutarSubtarea(
       reglasRepoRutaRel?: string;
       dirContexto: string;
     } | null = null;
-    if (tipoRunner === "antigravity") {
+    if (usaContextoEnArchivos) {
       // Validar antes de escribir (H-A2): no crear archivos fuera del worktree.
       if (!esWorktreeValido(worktreeRuta, raizWorktrees, deps.plataforma)) {
         throw new Error(
@@ -189,7 +188,7 @@ export async function ejecutarSubtarea(
     }
 
     let prompt: string;
-    if (tipoRunner === "antigravity" && contextoArchivos) {
+    if (usaContextoEnArchivos && contextoArchivos) {
       prompt = construirPromptCortoAgy(rol, subtarea, {
         specRel: contextoArchivos.specRutaRel,
         planRel: contextoArchivos.planRutaRel,
@@ -208,18 +207,14 @@ export async function ejecutarSubtarea(
       );
     }
 
-    // Falla rápido sin reintentos si el prompt supera el límite de agy (M2):
-    // reintentar con el mismo prompt determinista desperdicia cuota y git.
-    if (
-      tipoRunner === "antigravity" &&
-      prompt.length > LIMITE_LONGITUD_PROMPT_AGY
-    ) {
+    // Falla rápido sin reintentos si el prompt supera el límite declarado por el runner (M2).
+    if (limitePromptChars !== undefined && prompt.length > limitePromptChars) {
       return fallarEjecucion(
         deps,
         dirBatuta,
         runId,
         progreso,
-        `Prompt para agy demasiado largo (${prompt.length} > ${LIMITE_LONGITUD_PROMPT_AGY}). Reduce archivos o títulos.`,
+        `Prompt demasiado largo para el runner (${prompt.length} > ${limitePromptChars}). Reduce archivos o títulos.`,
       );
     }
 
@@ -233,7 +228,8 @@ export async function ejecutarSubtarea(
     };
 
     const timeoutMs =
-      tipoRunner === "antigravity" && config.runner?.timeout_seg !== undefined
+      capacidades?.usaTimeoutRunner === true &&
+      config.runner?.timeout_seg !== undefined
         ? config.runner.timeout_seg * 1000
         : config.limites.timeout_comando_seg * 1000;
     const contexto: AgentCallContext = {

@@ -8,11 +8,8 @@ import {
   type TipoEsquemaSalida,
 } from "./agentContract.js";
 import { calcularCostoEstimado } from "./agentRunner.js";
-import {
-  esWorktreeValido,
-  LIMITE_LONGITUD_PROMPT_AGY,
-} from "./antigravityRunner.js";
-import { resolverTipoRunner, type BatutaConfig } from "./config.js";
+import { esWorktreeValido } from "./antigravityRunner.js";
+import type { BatutaConfig } from "./config.js";
 import { normalizarRutaDiff, type CambioArchivo } from "./diffPolicy.js";
 import { resolverDirectorioWorktrees } from "./git.js";
 import { escribirContextoArchitectEnWorktree } from "./motorContexto.js";
@@ -125,7 +122,9 @@ async function invocarArchitect(params: {
 
   const retomarEn = fase === "spec" ? "INTAKE" : "SPEC";
   const decision = seleccionarModelo({ rol: "architect", intento: 1, config });
-  const tipoRunner = resolverTipoRunner(config);
+  const capacidades = deps.runner.capacidades;
+  const usaContextoEnArchivos = capacidades?.contextoEnArchivos === true;
+  const limitePromptChars = capacidades?.limitePromptChars;
   const reglasRepo = await leerReglasRepo(deps.fs, dirBatuta, runId);
   const worktreeRuta = progreso.worktree.ruta;
   const raizWorktrees = resolverDirectorioWorktrees(
@@ -135,7 +134,7 @@ async function invocarArchitect(params: {
   const respuestaUsuario = progreso.ultimaRespuestaArchitect;
 
   let prompt: string;
-  if (tipoRunner === "antigravity") {
+  if (usaContextoEnArchivos) {
     if (!esWorktreeValido(worktreeRuta, raizWorktrees, deps.plataforma)) {
       return {
         tipo: "pausa",
@@ -160,18 +159,6 @@ async function invocarArchitect(params: {
       feedbackRel: ctx.feedbackRutaRel,
       reglasRepoRel: ctx.reglasRepoRutaRel,
     });
-    if (prompt.length > LIMITE_LONGITUD_PROMPT_AGY) {
-      return {
-        tipo: "pausa",
-        resultado: await fallarEjecucion(
-          deps,
-          dirBatuta,
-          runId,
-          progreso,
-          `Prompt de architect demasiado largo para agy (${prompt.length} > ${LIMITE_LONGITUD_PROMPT_AGY})`,
-        ),
-      };
-    }
   } else {
     prompt = await construirPromptArchitect(fase, {
       brief,
@@ -180,6 +167,18 @@ async function invocarArchitect(params: {
       feedback,
       respuestaUsuario,
     });
+  }
+  if (limitePromptChars !== undefined && prompt.length > limitePromptChars) {
+    return {
+      tipo: "pausa",
+      resultado: await fallarEjecucion(
+        deps,
+        dirBatuta,
+        runId,
+        progreso,
+        `Prompt de architect demasiado largo para el runner (${prompt.length} > ${limitePromptChars})`,
+      ),
+    };
   }
 
   let cambiosAntes: CambioArchivo[];
@@ -214,7 +213,8 @@ async function invocarArchitect(params: {
     max_steps: config.limites.pasos_por_agente,
   };
   const timeoutMs =
-    tipoRunner === "antigravity" && config.runner?.timeout_seg !== undefined
+    capacidades?.usaTimeoutRunner === true &&
+    config.runner?.timeout_seg !== undefined
       ? config.runner.timeout_seg * 1000
       : config.limites.timeout_comando_seg * 1000;
 

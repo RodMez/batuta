@@ -1001,5 +1001,14 @@ describe("AntigravityRunner (Hito 8 - ADR 021)", () => {
     expect(res.motivoFallo).toBe("error_proceso");
     expect(cuotaConsultada).toBe(false);
   });
+
+  it("WP-18 (C-39): AntigravityRunner declara sus capacidades explícitamente", () => {
+    const runner = new AntigravityRunner();
+    expect(runner.capacidades).toEqual({
+      contextoEnArchivos: true,
+      limitePromptChars: LIMITE_LONGITUD_PROMPT_AGY,
+      usaTimeoutRunner: true,
+    });
+  });
 });
 

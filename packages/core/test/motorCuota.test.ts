@@ -17,6 +17,7 @@ import {
   type AgentRunner,
   type Aviso,
   type BatutaConfig,
+  type CapacidadesRunner,
   type Notificador,
 } from "../src/index.js";
 import { crearRelojFijo } from "./helpers.js";
@@ -36,6 +37,7 @@ class RunnerGuionado implements AgentRunner {
       input: AgentInput,
       contexto: AgentCallContext,
     ) => Promise<AgentRunResult> | AgentRunResult,
+    readonly capacidades?: CapacidadesRunner,
   ) {}
   async ejecutar(input: AgentInput, contexto: AgentCallContext): Promise<AgentRunResult> {
     const n = this.llamadas.length;
@@ -240,14 +242,16 @@ describe("MotorFlujo - Pausa por Cuota y Reanudación (WAITING_QUOTA)", () => {
     }
   }, 30_000);
 
-  it("motor usa runner.timeout_seg para antigravity en vez de pisarlo con 120s (G-02)", async () => {
+  it("motor usa runner.timeout_seg cuando el runner declara usaTimeoutRunner (G-02 / WP-18)", async () => {
     const repo = await crearRepo();
     const dirBatuta = join(repo, ".batuta");
     const ejecutor = new EjecutorComandosReal();
     const git = new ModuloGitReal(ejecutor);
     const reloj = crearRelojFijo("2026-10-13T20:00:00Z");
     const store = new RunStore(dirBatuta, sistemaArchivosNode, reloj);
-    const runner = new RunnerGuionado(async () => resultadoCuotaAgotada());
+    const runner = new RunnerGuionado(async () => resultadoCuotaAgotada(), {
+      usaTimeoutRunner: true,
+    });
     const motor = new MotorFlujo({
       runner,
       git,
