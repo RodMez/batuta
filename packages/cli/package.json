@@ -9,7 +9,7 @@
   "types": "./dist/index.d.ts",
   "dependencies": {
     "@batuta/core": "*",
-    "commander": "^13.1.0",
+    "commander": "^15.1.0",
     "zod": "^4.6.5"
   },
   "scripts": {
