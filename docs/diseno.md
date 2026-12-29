@@ -1,8 +1,8 @@
 # Batuta: sistema orquestador de agentes de IA
 
-> Diseño v0.19 · Plan cerrado, piloto verificado y plan de codificación · 10 de octubre de 2026
-> Estado: solo planificación. Todavía no hay código ni lenguaje elegido.
-> Las versiones v0.2 a v0.19 incorporan la comparación con ForgeFlow Harness y las decisiones de ejecución, despliegue y avisos (ver el registro de cambios al final).
+> Diseño v0.21 · Fase 1 (MVP) cerrada, pilotos CuotaMoto y auditorías P0–P2 verificadas · 29 de diciembre de 2026
+> Estado: Fase 1 implementada y endurecida (`main` en `99972ab`, CI en verde en Linux y Windows).
+> Las versiones v0.2 a v0.21 incorporan la comparación con ForgeFlow Harness, la implementación de los hitos 0–11 y las auditorías P0–P2 (ver el registro de cambios al final).
 
 ## 1. Visión
 
@@ -656,7 +656,13 @@ Los hitos fijan el objetivo y el criterio de terminación. El agente puede propo
 - **Hito 4:** aceptado y fusionado (100 pruebas, CI en verde; las pruebas no dejan worktrees ni ramas sobrantes). La revisión encontró un fallo de seguridad: los comandos de Git se arman como texto con el mensaje de commit y las referencias interpolados, y un mensaje con comillas puede inyectar argumentos (se comprobó que `--no-verify` salta un hook que bloquea el commit). Se corrige como primer ajuste del hito 5.
 - **Hito 5:** aceptado y fusionable (127 pruebas, CI en verde en Linux y Windows) tras corregir una prueba de Git en Linux, el límite de turnos en vivo y el aislamiento con `--bare`. La revisión dejó tres ajustes previos para el hito 6: separar el prompt con `--`, coherencia de permisos de los roles con escritura y un script de captura probado. La captura real de salidas de Claude Code (criterios CA-4 y CA-11) sigue pendiente de una llamada con credenciales.
 - **Hito 6:** aceptado (173 pruebas, CI en verde en Linux y Windows). La revisión encontró que la puerta H2 nunca se solicitaba, y se corrigió antes de fusionar. Lección registrada: cada puerta H0 a H3 debe tener al menos una prueba con la puerta activada, también en reanudación. Queda un límite conocido: un cambio de spec o plan después de superar su puerta solo invalida la aprobación, sin volver a solicitarla.
-- **Hito 7:** en preparación.
+- **Hito 7:** aceptado y fusionado en `main` (`92ae18a`, PR #9): CLI delgada (`run`, `status`, `approve`, `answer`, `resume`, `abort`, `doctor`).
+- **Hito 8 (`feat/antigravity-runner` + `hito/08-architect-brief` + `docs/cierre-hito-08`):** aceptado y fusionado (`2988adb`, `86a7d9f`, `7bb1848`): `AntigravityRunner`, `CuotaManager`, agente `architect` de solo lectura desde `brief.md`, `WP-28` (`LICENSE`, `SECURITY.md`, enmienda `ADR 021`, `README.md`) y captura cruda (`fe2f496`).
+- **Auditorías P0 y P1:** aceptadas y fusionadas (`cf6c3cf` `WP-00`–`WP-10` con enrutamiento solo-Gemini `agy 1.6.3`; `c974282` `WP-11`–`WP-17`, `ADR 027`).
+- **Hito 9 (piloto CuotaMoto):** aceptado y fusionado (`aa4d82c`, `brief-03`, `RUN-2026-12-28-001` y `RUN-2026-12-28-002`, `docs/evidencias/hito-09-piloto-cuotamoto.md`).
+- **Hito 10 (gates por fase y revalidación):** aceptado y fusionado (`ad89329`, `ADR 028`, `b04065f`, `docs/evidencias/hito-10-revalidacion-cuotamoto.md`). `RUN-2026-12-29-001` redujo el tiempo de gates en `−63,0 %` (`686,5 s → 253,8 s`) y los tokens en `−39,6 %` (`243 320 → 147 022`).
+- **Hito 11 (`brief-04` CuotaMoto):** aceptado y fusionado (`d02c426`, `docs/evidencias/hito-11-piloto-produccion-cuotamoto.md`). `RUN-2026-12-29-002` completó `3` subtareas reales multi-archivo al primer intento (`H2→H3` en `7 m 02 s`, `188 889` tokens).
+- **Auditoría P2 (`WP-18`–`WP-27`, `WP-29`–`WP-30`, `ADR 029`–`032`):** cerrada y fusionada en `main` (`f34dbbb`, `3299199`, `40bb39f`, `99972ab`; `45/45` archivos, `375 passed | 1 skipped`, `0` vulnerabilidades en `npm audit` y `npm audit --omit=dev`, CI en verde en `ubuntu-latest` y `windows-latest`). **Fase 1 (MVP) cerrada.**
 
 ### Estrategia de pruebas
 
@@ -704,6 +710,15 @@ Revisores independientes, enrutamiento por complejidad, avisos por Telegram, `ba
 1. **Estrategia de `node_modules` con subtareas en paralelo** (Fase 3), descrita en la sección 18.
 
 ## 21. Registro de cambios
+
+**v0.21**
+- Cierre documental de la Fase 1 (MVP), Hito 11 y Auditoría P2 (`ADR 029`–`032`, `main` en `99972ab`):
+  - **Hito 11 (`d02c426`):** piloto `brief-04` en CuotaMoto (`docs/evidencias/hito-11-piloto-produccion-cuotamoto.md`, `3` subtareas multi-archivo al primer intento).
+  - **Lote 1 (`f34dbbb`, `ADR 029`):** reintentos con backoff (`MAX_INTENTOS_USAGE = 3`) y `ErrorCuotaNoDisponible` en `CuotaManager`, pausa en `WAITING_QUOTA` ante `cuota_no_disponible`, `LIMITE_SALIDA_BYTES_AGY = 16 MiB` con diagnóstico de JSON truncado (`WP-20`); verificación de `codigoSalida !== 0` en `ClaudeCodeRunner` (`WP-21a`); `plataforma` inyectada en `esWorktreeValido`, `leerConfigRun` validado con Zod y validación `RunIdSchema` en CLI (`WP-21b`); interpolación en una sola pasada `interpolarPlantilla` (`WP-23`).
+  - **Lote 2 (`3299199`, `ADR 030`):** extracción de `entornoAgy.ts`, `SistemaArchivos` inyectado en `RunnerGuionado`/`leerReglasRepo` y `CapacidadesRunner` en el motor (`WP-18`); caché de estado por longitud + SHA-256 en `RunStore` (`−80,2 %` en `estado`, `−87,0 %` en `agregar` sobre 10k eventos), `hora_inicio_proceso` en `.lock`, líneas vacías ignoradas en `events.jsonl`, `taskkill` asíncrono con `spawn` y truncado UTF-8 seguro en `BufferTruncado` (`WP-19`); `git commit` aislado (`--no-verify`, `core.hooksPath` vacío, `commit.gpgsign=false`), `VersionEsquemaSchema` estricta (`1`) y allowlist real en `contexto.entorno` de `agy` (`WP-22`).
+  - **Lote 3 (`40bb39f`, `ADR 031`):** `pausa_cuota` en `StatusJsonSchema` con lectura única de `motor.json` (`WP-24`); `gates_omitidos` en `InformeGates` y payload de gate fallido (`WP-25`); `preflight` reporta `politica_comandos` no-default como `ERROR` y `specs_en_repo: false` / `notificaciones` personalizadas como `AVISO` (`WP-26`); `describirAprobacion` en flujo normal de `approve` y limpieza de textos `"hito 6"` (`WP-27`).
+  - **Lote 4 (`99972ab`, `ADR 032`):** endurecimiento de `.github/workflows/ci.yml` (`permissions`, `concurrency`, `timeout-minutes`, acciones fijadas por SHA, `npm audit --omit=dev`), `.github/dependabot.yml`, `vitest@5.1.2` y `zod@4.6.7` (`0` vulnerabilidades), corrección de `correciones.py` → `correcciones.py` en `.gitignore`, pruebas de `cli/index.ts` y `abort.ts`, y ayuda limpia en `stdout` cuando `runCli` recibe cero argumentos (`WP-29`, `WP-30`).
+  - Encabezado y sección 19 (`Avance`) actualizados para reflejar el cierre de los hitos 0–11 y las auditorías P0–P2.
 
 **v0.20**
 - Piloto real Hito 9 en CuotaMoto (`brief-03`, `docs/evidencias/hito-09-piloto-cuotamoto.md`) y endurecimiento Hito 10 (`ADR 028`):
