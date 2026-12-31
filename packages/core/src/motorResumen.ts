@@ -3,12 +3,18 @@ import { normalizarRutaDiff, type CambioArchivo } from "./diffPolicy.js";
 import { crearPayloadGate, ejecutarGates, type ResultadoGate } from "./gatesRunner.js";
 import { recortarInformeFallo } from "./informeFallo.js";
 import { fallarEjecucion } from "./motorLimites.js";
+import {
+  construirCorreccionPendiente,
+  hayRegresionHallazgos,
+  sumarUsoHistorialRevision,
+} from "./motorCorreccion.js";
 import { ejecutarRevision } from "./motorRevision.js";
 import {
   claveGatesFinales,
   contarHallazgosPorSeveridad,
   formatearSeccionRevision,
 } from "./motorRevisionHelpers.js";
+import { esRutaRelativaSegura, filtrarCambiosReales } from "./motorSoloLectura.js";
 import { dirInformes, guardarProgreso, leerProgreso, rutaResumen } from "./motorRutas.js";
 import type { DependenciasMotor, ProgresoMotor, ResultadoMotor } from "./motorTipos.js";
 import { resolverDentro } from "./rutasSeguras.js";
@@ -161,6 +167,10 @@ export function textoResumen(
           ...formatearSeccionRevision(
             progreso.revision,
             config?.revision?.habilitada === true,
+            {
+              historial: progreso.historialRevisiones,
+              correcciones: progreso.correccionesEjecutadas,
+            },
           ),
           ``,
         ]
@@ -216,40 +226,156 @@ export async function generarCierre(
     }
 
     if (config.revision?.habilitada === true) {
+      const revConfig = config.revision;
+      const cerrarRevision = async (): Promise<ResultadoMotor | null> => {
+        const final = progreso.revision!;
+        const usoTotal = sumarUsoHistorialRevision(progreso.historialRevisiones, final);
+        const conteos = contarHallazgosPorSeveridad(final.resultados);
+        const resumen = textoResumen(progreso, deps.reloj.ahoraIso(), config);
+        await deps.fs.escribirArchivo(rutaResumen(dirBatuta, runId), resumen);
+        await deps.store.agregar(runId, {
+          tipo: "revision_completada",
+          payload: {
+            omitida: false,
+            ronda: final.ronda,
+            veredicto: final.veredictoConsolidado,
+            informe: final.informeRuta,
+            conteos,
+            ...(final.motivoDetencion ? { motivo_detencion: final.motivoDetencion } : {}),
+            costo_usd: usoTotal.costoUsd,
+            tokens_entrada: usoTotal.tokensEntrada,
+            tokens_salida: usoTotal.tokensSalida,
+            ...(usoTotal.modelo ? { modelo: usoTotal.modelo } : {}),
+          },
+        });
+        const debeBloquear =
+          final.veredictoConsolidado === "bloqueante" &&
+          (revConfig.politica === "bloquear" ||
+            (revConfig.politica === "corregir" && revConfig.al_agotar_rondas === "bloquear"));
+        if (debeBloquear) {
+          return fallarEjecucion(
+            deps, dirBatuta, runId, progreso,
+            `Revisión independiente bloqueante (${conteos.critica} crítica(s), ${conteos.alta} alta(s)). Revisa ${final.informeRuta ?? `reports/revision-ronda-${final.ronda}.json`}.`,
+            undefined, { revertirWorktree: false },
+          );
+        }
+        return null;
+      };
+
+      if (progreso.revision?.rondaCompletada === true && progreso.revision.motivoDetencion !== undefined) {
+        return cerrarRevision();
+      }
+
       const resRev = await ejecutarRevision(deps, dirBatuta, runId, config, progreso);
       if (resRev.resultado === "pausa") return resRev.retorno;
-      progreso.revision = resRev.revision;
-      const resumen = textoResumen(progreso, deps.reloj.ahoraIso(), config);
-      await deps.fs.escribirArchivo(rutaResumen(dirBatuta, runId), resumen);
-      const conteos = contarHallazgosPorSeveridad(resRev.revision.resultados);
-      await deps.store.agregar(runId, {
-        tipo: "revision_completada",
-        payload: {
-          omitida: false,
-          veredicto: resRev.revision.veredictoConsolidado,
-          informe: resRev.revision.informeRuta,
-          conteos,
-          costo_usd: resRev.usoRonda.costoUsd,
-          tokens_entrada: resRev.usoRonda.tokensEntrada,
-          tokens_salida: resRev.usoRonda.tokensSalida,
-          ...(resRev.usoRonda.modelo ? { modelo: resRev.usoRonda.modelo } : {}),
-        },
-      });
-      if (
-        config.revision.politica === "bloquear" &&
-        resRev.revision.veredictoConsolidado === "bloqueante"
-      ) {
-        return fallarEjecucion(
-          deps,
-          dirBatuta,
-          runId,
-          progreso,
-          `Revisión independiente bloqueante (${conteos.critica} crítica(s), ${conteos.alta} alta(s)). Revisa ${resRev.revision.informeRuta ?? "reports/revision-ronda-1.json"}.`,
-          undefined,
-          { revertirWorktree: false },
-        );
+      let revisionActual = resRev.revision;
+      progreso.revision = revisionActual;
+
+      // Guarda anti-empeoramiento tras una corrección automática aplicada (Hito 12b).
+      const historial = progreso.historialRevisiones ?? [];
+      const previa = historial.length > 0 ? historial[historial.length - 1] : undefined;
+      if (revConfig.politica === "corregir" && previa && revisionActual.ronda > previa.ronda && hayRegresionHallazgos(previa, revisionActual)) {
+        const correcciones = progreso.correccionesEjecutadas ?? [];
+        const ultimaCorr = correcciones.length > 0 ? correcciones[correcciones.length - 1] : undefined;
+        const commitRollback = ultimaCorr?.commitPreFix ?? previa.commitRevisado;
+        if (progreso.worktree) {
+          await deps.git.volverACommit(progreso.worktree.ruta, commitRollback);
+          progreso.worktree.ultimoCommit = commitRollback;
+        }
+        if (ultimaCorr) {
+          ultimaCorr.estado = "revertida";
+          ultimaCorr.motivo = "regresión en hallazgos critica/alta";
+        }
+        // Sustituye `previa` en historial por `revisionActual` para conservar tokens sin duplicar.
+        progreso.historialRevisiones = [...historial.slice(0, -1), revisionActual];
+        progreso.revision = {
+          ...previa,
+          gatesFinalesClave: claveGatesFinales(commitRollback, config),
+          motivoDetencion: "regresion",
+        };
+        await deps.store.agregar(runId, {
+          tipo: "advertencia",
+          payload: {
+            aviso: "correccion_revertida_por_regresion",
+            ronda_revertida: revisionActual.ronda,
+            commit_restaurado: commitRollback,
+          },
+        });
+        await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+        return cerrarRevision();
       }
-      return null;
+
+      if (revisionActual.veredictoConsolidado === "aprobado") {
+        revisionActual.motivoDetencion = "aprobado";
+        await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+        return cerrarRevision();
+      }
+
+      if (revConfig.politica === "corregir") {
+        const conteos = contarHallazgosPorSeveridad(revisionActual.resultados);
+        if (conteos.critica === 0 && conteos.alta === 0) {
+          await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+          return cerrarRevision();
+        }
+        const intentadas = progreso.correccionesEjecutadas?.length ?? 0;
+        if (intentadas >= revConfig.max_correcciones) {
+          revisionActual.motivoDetencion = "max_correcciones";
+          await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+          return cerrarRevision();
+        }
+        if (progreso.worktree) {
+          const cambios = filtrarCambiosReales(
+            await deps.git.listarCambios(progreso.worktree.ruta, { commitBase: progreso.worktree.commitBase }),
+          );
+          const rutasDiff = cambios
+            .map((c) => c.ruta)
+            .filter((r) => esRutaRelativaSegura(r))
+            .map((r) => normalizarRutaDiff(r));
+          const pendiente = construirCorreccionPendiente({
+            revision: revisionActual,
+            numeroCorreccion: intentadas + 1,
+            commitPreFix: progreso.worktree.ultimoCommit,
+            rutasDelDiff: rutasDiff,
+            rutasProhibidas: config.rutas_prohibidas,
+          });
+          if (pendiente) {
+            progreso.historialRevisiones = [...historial, revisionActual];
+            progreso.correccionPendiente = pendiente;
+            progreso.correccionSubtarea = undefined;
+            progreso.revision = {
+              gatesFinalesClave: claveActual,
+              ronda: revisionActual.ronda + 1,
+              commitRevisado: "",
+              rondaCompletada: false,
+              resultados: [],
+            };
+            await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+            return null;
+          }
+          revisionActual.motivoDetencion = "sin_archivos_validos";
+          progreso.correccionesEjecutadas = [
+            ...(progreso.correccionesEjecutadas ?? []),
+            {
+              id: `REV-FIX-${intentadas + 1}`,
+              rondaOrigen: revisionActual.ronda,
+              commitPreFix: progreso.worktree.ultimoCommit,
+              commitResultado: null,
+              estado: "omitida",
+              motivo: "sin archivos editables seguros",
+            },
+          ];
+          await deps.store.agregar(runId, {
+            tipo: "advertencia",
+            payload: { aviso: "correccion_omitida_sin_archivos", ronda: revisionActual.ronda },
+          });
+          await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+          return cerrarRevision();
+        }
+      }
+
+      revisionActual = progreso.revision;
+      await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+      return cerrarRevision();
     }
 
     await deps.store.agregar(runId, {
@@ -265,19 +391,21 @@ export async function generarCierre(
   }
 
   if (estado.estado === "REVIEW") {
-    if (
+    const debeBloquear =
       config.revision?.habilitada === true &&
-      config.revision.politica === "bloquear" &&
+      (config.revision.politica === "bloquear" ||
+        (config.revision.politica === "corregir" &&
+          config.revision.al_agotar_rondas === "bloquear")) &&
       progreso.revision?.rondaCompletada === true &&
-      progreso.revision.veredictoConsolidado === "bloqueante"
-    ) {
-      const conteos = contarHallazgosPorSeveridad(progreso.revision.resultados);
+      progreso.revision.veredictoConsolidado === "bloqueante";
+    if (debeBloquear) {
+      const conteos = contarHallazgosPorSeveridad(progreso.revision!.resultados);
       return fallarEjecucion(
         deps,
         dirBatuta,
         runId,
         progreso,
-        `Revisión independiente bloqueante (${conteos.critica} crítica(s), ${conteos.alta} alta(s)). Revisa ${progreso.revision.informeRuta ?? "reports/revision-ronda-1.json"}.`,
+        `Revisión independiente bloqueante (${conteos.critica} crítica(s), ${conteos.alta} alta(s)). Revisa ${progreso.revision!.informeRuta ?? `reports/revision-ronda-${progreso.revision!.ronda}.json`}.`,
         undefined,
         { revertirWorktree: false },
       );

@@ -140,7 +140,7 @@ export function formatearSeccionRevision(
   if (revision.informeRuta) {
     lineas.push(`- Informe completo: \`${revision.informeRuta}\``);
   }
-  const historial = extras?.historial ?? [];
+  const historial = [...(extras?.historial ?? [])].sort((a, b) => a.ronda - b.ronda);
   const correcciones = extras?.correcciones ?? [];
   if (historial.length > 0 || correcciones.length > 0) {
     lineas.push(`- Evolución:`);

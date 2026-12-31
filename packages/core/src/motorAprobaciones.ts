@@ -193,6 +193,10 @@ export async function textoSolicitud(
               ...formatearSeccionRevision(
                 progreso.revision,
                 config.revision?.habilitada === true,
+                {
+                  historial: progreso.historialRevisiones,
+                  correcciones: progreso.correccionesEjecutadas,
+                },
               ),
               ``,
             ]

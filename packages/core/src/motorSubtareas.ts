@@ -89,16 +89,25 @@ async function cerrarCorreccionFallida(
       motivo,
     },
   ];
-  if (progreso.revision) {
+  if (progreso.revision && !progreso.revision.rondaCompletada && progreso.historialRevisiones?.length) {
+    const ultima = progreso.historialRevisiones.pop()!;
+    progreso.revision = {
+      ...ultima,
+      motivoDetencion: "gates_fallidos",
+    };
+  } else if (progreso.revision) {
     progreso.revision.motivoDetencion = "gates_fallidos";
   }
   progreso.correccionPendiente = undefined;
   progreso.correccionSubtarea = undefined;
-  await deps.store.agregar(runId, {
-    tipo: "checkpoint_creado",
-    paso: correccion.correccionId,
-    payload: { commit: correccion.commitPreFix, revertida: true, motivo },
-  });
+  const estActual = await deps.store.estado(runId);
+  if (estActual.estado === "VERIFY") {
+    await deps.store.agregar(runId, {
+      tipo: "checkpoint_creado",
+      paso: correccion.correccionId,
+      payload: { commit: correccion.commitPreFix, revertida: true, motivo },
+    });
+  }
   await deps.store.agregar(runId, {
     tipo: "advertencia",
     paso: correccion.correccionId,
