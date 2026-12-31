@@ -94,6 +94,8 @@ export interface ProgresoMotor {
   gatesFallidosGlobal: string[];
   motivoFallo?: string;
   ultimaRespuestaArchitect?: string;
+  /** Marca si el agente `scout` ya exploró el repositorio para este run (Hito 14). */
+  scoutCompletado?: boolean;
   esperaEntrada?: {
     pregunta: string;
     subtareaId?: string;

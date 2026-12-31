@@ -87,6 +87,7 @@ export const TIPO_ESQUEMA_SALIDA_VALUES = [
   "architect_spec",
   "architect_plan",
   "reviewer",
+  "scout",
 ] as const;
 
 export type TipoEsquemaSalida = (typeof TIPO_ESQUEMA_SALIDA_VALUES)[number];
@@ -312,3 +313,31 @@ export function consolidarVeredictoRonda(
 
 /** JSON Schema (draft 2020-12) generado desde la misma definición Zod. */
 export const ReviewerOutputJsonSchema = z.toJSONSchema(ReviewerOutputSchema);
+
+/** Archivo relevante reportado por el agente `scout` (Hito 14). */
+export const ScoutArchivoSchema = z.strictObject({
+  ruta: z.string().min(1),
+  motivo: z.string().min(1),
+});
+
+/** Salida estructurada de solo lectura del agente `scout` (§5, Hito 14). */
+export const ScoutOutputSchema = z.strictObject({
+  resumen: z.string().min(1),
+  archivos_relevantes: z.array(ScoutArchivoSchema).default([]),
+  riesgos: z.array(z.string()).default([]),
+  preguntas: z.array(z.string()).default([]),
+});
+
+export type ScoutArchivo = z.infer<typeof ScoutArchivoSchema>;
+export type ScoutOutput = z.infer<typeof ScoutOutputSchema>;
+
+/** Valida un valor desconocido como salida de `scout`. */
+export function parseScoutOutput(data: unknown): ScoutOutput {
+  const result = ScoutOutputSchema.safeParse(data);
+  if (!result.success) {
+    throw new Error(`ScoutOutput inválido: ${formatZodError(result.error)}`);
+  }
+  return result.data;
+}
+
+export const ScoutOutputJsonSchema = z.toJSONSchema(ScoutOutputSchema);

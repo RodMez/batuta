@@ -194,6 +194,13 @@ export const RevisionConfigSchema = z
 
 export type RevisionConfig = z.infer<typeof RevisionConfigSchema>;
 
+/** Configuración opcional de exploración previa con el agente `scout` (Hito 14). */
+export const ScoutConfigSchema = z.strictObject({
+  habilitado: z.boolean().default(false),
+});
+
+export type ScoutConfig = z.infer<typeof ScoutConfigSchema>;
+
 /** @deprecated Ya no se usa como default (runner es optional); se conserva por compatibilidad de imports. */
 export const DEFAULT_RUNNER: RunnerConfig = {
   tipo: "antigravity",
@@ -332,6 +339,7 @@ export const BatutaConfigSchema = z
     variables_modelo: z.array(z.string().min(1)).default([]),
     notificaciones: NotificacionesSchema.default(DEFAULT_NOTIFICACIONES),
     revision: RevisionConfigSchema.optional(),
+    scout: ScoutConfigSchema.optional(),
   })
   .superRefine((config, ctx) => {
     const vistos = new Map<string, number>();

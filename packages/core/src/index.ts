@@ -36,6 +36,7 @@ export {
   parseArchitectPlanOutput,
   parseArchitectSpecOutput,
   parseReviewerOutput,
+  parseScoutOutput,
   ReportedCheckSchema,
   REVIEW_VERDICTS,
   REVIEWER_ROLES,
@@ -44,6 +45,9 @@ export {
   ReviewerRoleSchema,
   ReviewFindingSchema,
   ReviewVerdictSchema,
+  ScoutArchivoSchema,
+  ScoutOutputJsonSchema,
+  ScoutOutputSchema,
   TIPO_ESQUEMA_SALIDA_VALUES,
 } from "./agentContract.js";
 export type {
@@ -59,6 +63,8 @@ export type {
   ReviewerRole,
   ReviewFinding,
   ReviewVerdict,
+  ScoutArchivo,
+  ScoutOutput,
   TipoEsquemaSalida,
 } from "./agentContract.js";
 export {
@@ -77,6 +83,7 @@ export {
   RevisionAlAgotarSchema,
   RevisionConfigSchema,
   RevisionPoliticaSchema,
+  ScoutConfigSchema,
   seleccionarGatesPorFase,
   sinGatesDeSubtarea,
 } from "./config.js";
@@ -87,6 +94,7 @@ export type {
   RevisionAlAgotar,
   RevisionConfig,
   RevisionPolitica,
+  ScoutConfig,
 } from "./config.js";
 export {
   MARCADOR_ENTORNO_REDACTADO,
@@ -377,6 +385,8 @@ export {
   ejecutarArchitectPlan,
   ejecutarArchitectSpec,
 } from "./motorArchitect.js";
+export { ejecutarScout, formatearContextoScout } from "./motorScout.js";
+export { rutaScout } from "./motorRutas.js";
 export {
   condensarTextoDeterminista,
   construirResumenEventos,

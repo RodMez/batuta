@@ -17,6 +17,10 @@ export function rutaBrief(dirBatuta: string, runId: string): string {
   return join(dirRun(dirBatuta, runId), "brief.md");
 }
 
+export function rutaScout(dirBatuta: string, runId: string): string {
+  return join(dirRun(dirBatuta, runId), "scout.json");
+}
+
 export function rutaPlan(dirBatuta: string, runId: string): string {
   return join(dirRun(dirBatuta, runId), "plan.json");
 }
