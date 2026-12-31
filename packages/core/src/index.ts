@@ -388,6 +388,19 @@ export {
 export { ejecutarScout, formatearContextoScout } from "./motorScout.js";
 export { rutaScout } from "./motorRutas.js";
 export {
+  extraerSiguienteUrlLink,
+  formatearBriefDesdeIssue,
+  GithubIssueTaskSource,
+  MAX_CUERPO_ISSUE_CHARS,
+  MAX_PAGINAS_EVENTOS_ISSUE,
+  ORIGEN_GITHUB_API,
+} from "./taskSource.js";
+export type {
+  BriefExterno,
+  GithubIssueTaskSourceOpciones,
+  TaskSource,
+} from "./taskSource.js";
+export {
   condensarTextoDeterminista,
   construirResumenEventos,
   estimarTokens,

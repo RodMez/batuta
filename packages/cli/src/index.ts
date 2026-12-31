@@ -98,6 +98,9 @@ export function createProgram(
     .argument("[brief]", "Archivo brief.md (el agente architect genera spec.md y plan.json)")
     .option("--spec <fichero>", "Especificación escrita a mano (spec.md)")
     .option("--plan <fichero>", "Plan escrito a mano (plan.json)")
+    .option("--issue <numero>", "Número de issue de GitHub a convertir en brief.md")
+    .option("--github-repo <owner/repo>", "Repositorio GitHub para --issue (o BATUTA_GITHUB_REPO)")
+    .option("--etiqueta-confianza <nombre>", "Etiqueta de confianza para --issue (por defecto, batuta)")
     .option("--config <fichero>", "Configuración (por defecto, batuta.yaml en el repo)")
     .option("--base <ref>", "Referencia de Git de la que parte el worktree (por defecto, HEAD)")
     .option("--simulado <guion>", "Guion JSON de agentes simulados (sin gastar nada)")
@@ -110,6 +113,9 @@ export function createProgram(
             spec: opciones["spec"] as string | undefined,
             plan: opciones["plan"] as string | undefined,
             brief,
+            issue: opciones["issue"] as string | undefined,
+            githubRepo: opciones["githubRepo"] as string | undefined,
+            etiquetaConfianza: opciones["etiquetaConfianza"] as string | undefined,
             configPath: opciones["config"] as string | undefined,
             repoDir: globales.repo,
             base: opciones["base"] as string | undefined,

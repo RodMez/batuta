@@ -1,4 +1,5 @@
 import {
+  GithubIssueTaskSource,
   MotorFlujo,
   RunStore,
   asegurarExclusionBatuta as asegurarExclusionBatutaCore,
@@ -27,6 +28,9 @@ export interface ArgsRun {
   spec?: string;
   plan?: string;
   brief?: string;
+  issue?: string;
+  githubRepo?: string;
+  etiquetaConfianza?: string;
   configPath?: string;
   repoDir?: string;
   base?: string;
@@ -68,15 +72,17 @@ async function ejecutarRunInterno(
   entorno: EntornoCLI,
 ): Promise<ResultadoCLI> {
   const modoBrief = args.brief !== undefined;
+  const modoIssue = args.issue !== undefined;
   const tieneManual = args.spec !== undefined || args.plan !== undefined;
+  const modosActivos = [modoBrief, modoIssue, tieneManual].filter(Boolean).length;
 
-  if (modoBrief && tieneManual) {
+  if (modosActivos > 1) {
     throw new Error(
-      "Argumentos ambiguos: usa <brief.md> O --spec <spec.md> --plan <plan.json>, no ambos.",
+      "Argumentos ambiguos: usa <brief.md>, --issue <N> O --spec <spec.md> --plan <plan.json>, no varios a la vez.",
     );
   }
-  if (!modoBrief) {
-    if (!args.spec) throw new Error("Falta <brief.md> o --spec <spec.md>.");
+  if (!modoBrief && !modoIssue) {
+    if (!args.spec) throw new Error("Falta <brief.md>, --issue <N> o --spec <spec.md>.");
     if (!args.plan) throw new Error("Falta --plan <plan.json>.");
   }
 
@@ -87,7 +93,24 @@ async function ejecutarRunInterno(
   let specContenido: string | undefined;
   let planContenido: unknown;
 
-  if (modoBrief) {
+  if (modoIssue) {
+    let source = entorno.taskSource;
+    if (!source) {
+      const ghRepo = (args.githubRepo ?? process.env["BATUTA_GITHUB_REPO"])?.trim();
+      if (!ghRepo) {
+        throw new Error(
+          "Falta --github-repo <owner/repo> (o la variable BATUTA_GITHUB_REPO) para usar --issue.",
+        );
+      }
+      source = new GithubIssueTaskSource({
+        repo: ghRepo,
+        etiquetaConfianza: args.etiquetaConfianza,
+        token: process.env["BATUTA_GITHUB_TOKEN"] ?? process.env["GITHUB_TOKEN"],
+      });
+    }
+    const externo = await source.obtenerBrief(args.issue!);
+    briefContenido = externo.briefMarkdown;
+  } else if (modoBrief) {
     try {
       briefContenido = await entorno.fs.leerArchivo(args.brief!);
     } catch {
@@ -151,7 +174,7 @@ async function ejecutarRunInterno(
     fs: entorno.fs,
   });
   const resultado = await motor.iniciar(
-    modoBrief
+    modoBrief || modoIssue
       ? {
           config,
           briefContenido,

@@ -25,6 +25,7 @@ import {
   type ProgresoMotor,
   type Reloj,
   type SistemaArchivos,
+  type TaskSource,
 } from "@batuta/core";
 
 import { validarRunId } from "./salida.js";
@@ -36,6 +37,7 @@ export interface EntornoCLI {
   ejecutor: EjecutorComandos;
   git: ModuloGit;
   notificador: Notificador;
+  taskSource?: TaskSource;
 }
 
 /** Entorno de producción: disco, reloj y ejecutores reales. */
