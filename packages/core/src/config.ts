@@ -139,10 +139,15 @@ export const RunnerConfigSchema = z.strictObject({
 
 export type RunnerConfig = z.infer<typeof RunnerConfigSchema>;
 
-/** Políticas soportadas al concluir la revisión independiente (Hito 12). */
-export const REVISION_POLITICAS = ["informar", "bloquear"] as const;
+/** Políticas soportadas al concluir la revisión independiente (Hito 12 / 12b). */
+export const REVISION_POLITICAS = ["informar", "bloquear", "corregir"] as const;
 export const RevisionPoliticaSchema = z.enum(REVISION_POLITICAS);
 export type RevisionPolitica = z.infer<typeof RevisionPoliticaSchema>;
+
+/** Acción al agotar correcciones, fallar un fix o detectar regresión (Hito 12b). */
+export const REVISION_AL_AGOTAR = ["informar", "bloquear"] as const;
+export const RevisionAlAgotarSchema = z.enum(REVISION_AL_AGOTAR);
+export type RevisionAlAgotar = z.infer<typeof RevisionAlAgotarSchema>;
 
 /** Patrones por defecto para activar `database-reviewer` (semántica `coincideRutaProhibida`). */
 export const DEFAULT_PATRONES_BD: readonly string[] = [
@@ -168,6 +173,8 @@ export const RevisionConfigSchema = z
       .array(z.string().min(1))
       .default([...DEFAULT_PATRONES_BD]),
     politica: RevisionPoliticaSchema.default("informar"),
+    max_correcciones: z.number().int().min(1).max(3).default(1),
+    al_agotar_rondas: RevisionAlAgotarSchema.default("informar"),
   })
   .superRefine((rev, ctx) => {
     const vistos = new Map<string, number>();

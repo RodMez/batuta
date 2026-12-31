@@ -72,7 +72,9 @@ export {
   parseBatutaConfig,
   parseBatutaConfigYaml,
   resolverTipoRunner,
+  REVISION_AL_AGOTAR,
   REVISION_POLITICAS,
+  RevisionAlAgotarSchema,
   RevisionConfigSchema,
   RevisionPoliticaSchema,
   seleccionarGatesPorFase,
@@ -82,6 +84,7 @@ export type {
   BatutaConfig,
   Gate,
   GateFase,
+  RevisionAlAgotar,
   RevisionConfig,
   RevisionPolitica,
 } from "./config.js";
@@ -373,19 +376,34 @@ export {
   tieneCambiosDeBd,
 } from "./motorRevisionHelpers.js";
 export type { UsoTotalRevision } from "./motorRevisionHelpers.js";
+export {
+  construirCorreccionPendiente,
+  crearProgresoCorreccion,
+  formatearFeedbackCorreccion,
+  hayRegresionHallazgos,
+  MAX_FEEDBACK_CORRECCION_CHARS,
+  RUTAS_PROTEGIDAS_CORRECCION,
+  seleccionarArchivosCorreccion,
+  sumarUsoHistorialRevision,
+} from "./motorCorreccion.js";
 export { ejecutarRevision } from "./motorRevision.js";
 export type { ResultadoEjecucionRevision } from "./motorRevision.js";
 export type {
   ConteoHallazgos,
+  CorreccionPendiente,
+  MotivoDetencionRevision,
   ProgresoRevision,
+  RegistroCorreccion,
   ResultadoRevisorPersistido,
 } from "./motorTipos.js";
 export {
   decidirRolReintento,
+  ejecutarCorreccion,
   ejecutarSubtarea,
   evaluarExito,
   registrarFalloIntento,
 } from "./motorSubtareas.js";
+export type { OpcionesCorreccion } from "./motorSubtareas.js";
 export { generarCierre, textoResumen } from "./motorResumen.js";
 export {
   dirInformes,

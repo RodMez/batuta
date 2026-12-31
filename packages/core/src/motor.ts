@@ -25,7 +25,7 @@ import {
   progresoInicialDesdeBrief,
   siguientePaso,
 } from "./motorDecision.js";
-import { ejecutarSubtarea } from "./motorSubtareas.js";
+import { ejecutarCorreccion, ejecutarSubtarea } from "./motorSubtareas.js";
 import { generarCierre } from "./motorResumen.js";
 import {
   dirInformes,
@@ -432,6 +432,20 @@ export class MotorFlujo {
           if (salida) return salida;
           break;
         }
+        case "ejecutar-correccion": {
+          const configEfectiva = await this.resolverConfigConEntorno(
+            config,
+            progreso,
+          );
+          const salida = await ejecutarCorreccion(
+            this.deps,
+            dirBatuta,
+            runId,
+            configEfectiva,
+          );
+          if (salida) return salida;
+          break;
+        }
         case "generar-cierre": {
           const configEfectiva = await this.resolverConfigConEntorno(
             config,
@@ -526,7 +540,9 @@ export class MotorFlujo {
       tipo: "entrada_recibida",
       payload: { retomar_en: retomarEn, respuesta },
     });
-    if (espera?.subtareaId) {
+    if (espera?.correccionId && progreso.correccionSubtarea && espera.correccionId === progreso.correccionSubtarea.id) {
+      progreso.correccionSubtarea.ultimaRespuesta = respuesta;
+    } else if (espera?.subtareaId) {
       const sub = progreso.subtareas.find((s) => s.id === espera.subtareaId);
       if (sub) sub.ultimaRespuesta = respuesta;
     } else if (espera) {

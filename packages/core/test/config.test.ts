@@ -353,19 +353,50 @@ describe("configuración (CA-1, CA-2, CA-3)", () => {
         ...baseValida(),
         revision: {
           habilitada: true,
-          politica: "corregir",
-        },
-      }),
-    ).toThrow(/politica/i);
-
-    expect(() =>
-      parseBatutaConfig({
-        ...baseValida(),
-        revision: {
-          habilitada: true,
           max_rondas: 2,
         },
       }),
     ).toThrow(/max_rondas/i);
+  });
+
+  it("Hito 12b: acepta politica corregir, max_correcciones (1..3) y al_agotar_rondas", () => {
+    const def = parseBatutaConfig({
+      ...baseValida(),
+      revision: { habilitada: true, politica: "corregir" },
+    });
+    expect(def.revision?.politica).toBe("corregir");
+    expect(def.revision?.max_correcciones).toBe(1);
+    expect(def.revision?.al_agotar_rondas).toBe("informar");
+
+    const custom = parseBatutaConfig({
+      ...baseValida(),
+      revision: {
+        habilitada: true,
+        politica: "corregir",
+        max_correcciones: 3,
+        al_agotar_rondas: "bloquear",
+      },
+    });
+    expect(custom.revision?.max_correcciones).toBe(3);
+    expect(custom.revision?.al_agotar_rondas).toBe("bloquear");
+
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        revision: { habilitada: true, max_correcciones: 0 },
+      }),
+    ).toThrow(/max_correcciones/i);
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        revision: { habilitada: true, max_correcciones: 4 },
+      }),
+    ).toThrow(/max_correcciones/i);
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        revision: { habilitada: true, al_agotar_rondas: "reintentar" },
+      }),
+    ).toThrow(/al_agotar_rondas/i);
   });
 });

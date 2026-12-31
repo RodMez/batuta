@@ -14,6 +14,7 @@ import {
   type DependenciasMotor,
   type ProgresoMotor,
   type ProgresoRevision,
+  type RegistroCorreccion,
   type ResultadoMotor,
   type ResultadoRevisorPersistido,
 } from "./motorTipos.js";
@@ -115,6 +116,10 @@ const SEVERIDADES_DESTACADAS: ReadonlySet<FindingSeverity> = new Set([
 export function formatearSeccionRevision(
   revision: ProgresoRevision | undefined,
   habilitada: boolean,
+  extras?: {
+    historial?: readonly ProgresoRevision[];
+    correcciones?: readonly RegistroCorreccion[];
+  },
 ): string[] {
   if (!habilitada || !revision || !revision.rondaCompletada) {
     return [
@@ -125,11 +130,31 @@ export function formatearSeccionRevision(
   const conteos = contarHallazgosPorSeveridad(revision.resultados);
   const lineas: string[] = [
     `## Revisión independiente`,
+    `- Ronda final: ${revision.ronda}`,
     `- Veredicto consolidado: ${revision.veredictoConsolidado ?? "aprobado"}`,
     `- Hallazgos: critica=${conteos.critica}, alta=${conteos.alta}, media=${conteos.media}, baja=${conteos.baja}, info=${conteos.info}`,
   ];
+  if (revision.motivoDetencion && revision.motivoDetencion !== "aprobado") {
+    lineas.push(`- Motivo de detención: ${revision.motivoDetencion}`);
+  }
   if (revision.informeRuta) {
     lineas.push(`- Informe completo: \`${revision.informeRuta}\``);
+  }
+  const historial = [...(extras?.historial ?? [])].sort((a, b) => a.ronda - b.ronda);
+  const correcciones = extras?.correcciones ?? [];
+  if (historial.length > 0 || correcciones.length > 0) {
+    lineas.push(`- Evolución:`);
+    for (const h of historial) {
+      const ch = contarHallazgosPorSeveridad(h.resultados);
+      lineas.push(
+        `  - Ronda ${h.ronda}: ${h.veredictoConsolidado ?? "aprobado"} (critica=${ch.critica}, alta=${ch.alta})`,
+      );
+    }
+    for (const c of correcciones) {
+      const sufijo = c.commitResultado ? ` (commit ${c.commitResultado.slice(0, 7)})` : "";
+      const motivo = c.motivo ? ` — ${c.motivo}` : "";
+      lineas.push(`  - ${c.id}: ${c.estado}${sufijo}${motivo}`);
+    }
   }
   for (const r of revision.resultados) {
     if (r.estado === "omitido") {
@@ -160,14 +185,16 @@ export async function pausarRevisorPorCuota(params: {
   motivoFallo: "cuota_agotada" | "cuota_no_disponible";
   resetTime: string | null;
   bucketIds: string[];
+  ronda?: number;
 }): Promise<ResultadoMotor> {
-  const { deps, dirBatuta, runId, progreso, rol, modelo, motivoFallo, resetTime, bucketIds } = params;
+  const { deps, dirBatuta, runId, progreso, rol, modelo, motivoFallo, resetTime, bucketIds, ronda = 1 } = params;
   const esNoDisponible = motivoFallo === "cuota_no_disponible";
+  const paso = `REV-R${ronda}-${rol}`;
   progreso.pausaCuota = { resetTime, bucketIds, modelo, retomarEn: "CHECKPOINT" };
   await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
   await deps.store.agregar(runId, {
     tipo: "ejecucion_pausada_por_cuota",
-    paso: `REV-R1-${rol}`,
+    paso,
     agente: rol,
     payload: {
       reset_time: resetTime,
@@ -182,7 +209,7 @@ export async function pausarRevisorPorCuota(params: {
     : `Ejecución ${runId} pausada por cuota en revisor ${rol}. Reinicio estimado: ${resetTime ?? "desconocido"}. Reanuda con: batuta resume ${runId}`;
   await deps.store.agregar(runId, {
     tipo: "advertencia",
-    paso: `REV-R1-${rol}`,
+    paso,
     payload: {
       aviso: esNoDisponible ? "cuota_no_disponible" : "pausa_cuota",
       mensaje,

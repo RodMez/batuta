@@ -10,6 +10,7 @@ import type { BatutaConfig } from "./config.js";
 import type { EjecutorComandos } from "./commandRunner.js";
 import type { ModuloGit, ResultadoLimpiezaWorktree } from "./git.js";
 import type { Notificador } from "./notificador.js";
+import type { Subtask } from "./plan.js";
 import type { RunStore } from "./runStore.js";
 import type { Reloj, SistemaArchivos } from "./sistema.js";
 import type { Puerta } from "./state.js";
@@ -96,11 +97,20 @@ export interface ProgresoMotor {
   esperaEntrada?: {
     pregunta: string;
     subtareaId?: string;
+    correccionId?: string;
     retomarEn?: import("./state.js").RunStatus;
   };
   pausaCuota?: { resetTime?: string | null; bucketIds?: string[]; modelo?: string; retomarEn?: import("./state.js").RunStatus };
   /** Estado persistido de gates finales y revisores independientes (Hito 12). */
   revision?: ProgresoRevision;
+  /** Historial de rondas previas de revisión cuando corre política `corregir` (Hito 12b). */
+  historialRevisiones?: ProgresoRevision[];
+  /** Registro de correcciones `REV-FIX-<N>` intentadas, aplicadas, revertidas u omitidas. */
+  correccionesEjecutadas?: RegistroCorreccion[];
+  /** Corrección sintética pendiente de ejecutar desde `CHECKPOINT` (sin mutar `plan.json`). */
+  correccionPendiente?: CorreccionPendiente;
+  /** Estado de reintentos/uso de la corrección pendiente. */
+  correccionSubtarea?: ProgresoSubtarea;
   /** Referencia al `batuta.yaml` origen y su SHA-256 si `entorno_gates` contenía literales redactados. */
   configOrigen?: { ruta: string; hash: string };
   worktree: {
@@ -130,6 +140,14 @@ export interface ResultadoRevisorPersistido {
   rutaLog?: string;
 }
 
+/** Motivo por el que se detuvo el ciclo de revisión/corrección (Hito 12b). */
+export type MotivoDetencionRevision =
+  | "aprobado"
+  | "max_correcciones"
+  | "regresion"
+  | "gates_fallidos"
+  | "sin_archivos_validos";
+
 /** Progreso persistido de la fase de revisión independiente (`CHECKPOINT → REVIEW`). */
 export interface ProgresoRevision {
   gatesFinalesClave?: string;
@@ -139,6 +157,26 @@ export interface ProgresoRevision {
   resultados: ResultadoRevisorPersistido[];
   veredictoConsolidado?: ReviewVerdict;
   informeRuta?: string;
+  motivoDetencion?: MotivoDetencionRevision;
+}
+
+/** Trazabilidad de una corrección automática `REV-FIX-<N>` (Hito 12b). */
+export interface RegistroCorreccion {
+  id: string;
+  rondaOrigen: number;
+  commitPreFix: string;
+  commitResultado: string | null;
+  estado: "aplicada" | "revertida" | "fallida" | "omitida";
+  motivo?: string;
+}
+
+/** Subtarea sintética de corrección pendiente de ejecutar sin mutar `plan.json`. */
+export interface CorreccionPendiente {
+  subtarea: Subtask;
+  rondaOrigen: number;
+  commitPreFix: string;
+  informeOrigen: string;
+  feedback: string;
 }
 
 /** Resumen de conteos de hallazgos por severidad. */
@@ -150,6 +188,7 @@ export type PasoSiguiente =
   | { paso: "emitir-spec" }
   | { paso: "emitir-plan" }
   | { paso: "ejecutar-subtarea"; indice: number }
+  | { paso: "ejecutar-correccion" }
   | { paso: "generar-cierre" }
   | { paso: "esperar-aprobacion"; puerta: Puerta }
   | { paso: "esperar-entrada"; pregunta: string }
