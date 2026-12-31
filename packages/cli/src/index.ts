@@ -11,6 +11,7 @@ import { ejecutarAnswer } from "./comandos/answer.js";
 import { ejecutarResume } from "./comandos/resume.js";
 import { ejecutarAbort } from "./comandos/abort.js";
 import { ejecutarDoctor } from "./comandos/doctor.js";
+import { ejecutarInit } from "./comandos/init.js";
 import {
   clasificarCodigoError,
   manejarErrorParseo,
@@ -245,6 +246,26 @@ export function createProgram(
             runId,
             repoDir: globales.repo,
             yes: opciones["yes"] === true,
+            debug: globales.debug === true,
+          },
+          entorno,
+        ),
+      );
+    });
+
+  program
+    .command("init")
+    .description("Prepara un repositorio nuevo o existente para trabajar con Batuta")
+    .option("--proyecto <nombre>", "Nombre del proyecto para batuta.yaml y AGENTS.md")
+    .option("--force", "Sobrescribe las plantillas existentes (AGENTS.md, batuta.yaml)")
+    .action(async (opciones: Record<string, unknown>, comando: Command) => {
+      const globales = comando.optsWithGlobals<{ repo?: string; debug?: boolean }>();
+      await actuar(
+        ejecutarInit(
+          {
+            repoDir: globales.repo,
+            proyecto: opciones["proyecto"] as string | undefined,
+            force: opciones["force"] === true,
             debug: globales.debug === true,
           },
           entorno,

@@ -67,7 +67,10 @@ function crearEntorno(params: {
       rama: `batuta/${runId}`,
       commitBase: "base000",
     }),
-    confirmarSubtarea: async () => {
+    confirmarSubtarea: async (_r, mensaje) => {
+      if (mensaje.startsWith("docs(specs):")) {
+        return { creado: true, hash: "commit-spec" };
+      }
       commitSeq += 1;
       const hash = `commit-${commitSeq}`;
       commitsConfirmados.push(hash);

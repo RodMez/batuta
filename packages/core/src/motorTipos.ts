@@ -80,6 +80,8 @@ export interface ProgresoMotor {
   inicioIso: string;
   briefHash?: string;
   specHash: string;
+  specRepoPath?: string;
+  specRepoHash?: string;
   planHash: string;
   aprobaciones: Record<Puerta, { aprobada: boolean; hash?: string; pendiente?: string }>;
   subtareaIndice: number;

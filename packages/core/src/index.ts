@@ -91,11 +91,30 @@ export type {
   BatutaConfig,
   Gate,
   GateFase,
+  PoliticaComandos,
   RevisionAlAgotar,
   RevisionConfig,
   RevisionPolitica,
   ScoutConfig,
 } from "./config.js";
+export {
+  clasificarRiesgoComando,
+  clasificarRiesgoComandoConMotivo,
+  esPoliticaComandosPorDefecto,
+  evaluarPoliticaComando,
+} from "./politicaComandos.js";
+export type {
+  AccionPoliticaComando,
+  EvaluacionPoliticaComando,
+  RiesgoComando,
+} from "./politicaComandos.js";
+export {
+  construirNombreArchivoSpec,
+  extraerSlugSpec,
+  persistirSpecEnRepo,
+  siguienteNumeroSpec,
+} from "./specsEnRepo.js";
+export type { ResultadoPersistirSpec } from "./specsEnRepo.js";
 export {
   MARCADOR_ENTORNO_REDACTADO,
   esReferenciaEntorno,

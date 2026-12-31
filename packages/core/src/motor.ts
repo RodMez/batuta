@@ -9,8 +9,10 @@ import {
 import { parsePlan } from "./plan.js";
 import { dirRun } from "./runStore.js";
 import { sanitizarSalidaPersistida } from "./salidaSegura.js";
+import { evaluarPoliticaComando } from "./politicaComandos.js";
 import {
   aprobarPuerta,
+  asegurarSpecEnRepoSiCorresponde,
   limpiarWorktree,
   rechazarPuerta,
   revisarHashes,
@@ -267,6 +269,31 @@ export class MotorFlujo {
     }
     const lineas: string[] = [];
     for (const comando of config.preparacion) {
+      const evaluacion = evaluarPoliticaComando(comando, config.politica_comandos);
+      if (evaluacion.accion === "pedir_confirmacion") {
+        const detalle = sanitizarSalidaPersistida(
+          `Comando de preparación "${comando}" bloqueado por politica_comandos (riesgo=${evaluacion.riesgo}, accion=pedir_confirmacion): ${evaluacion.motivo}`,
+        );
+        lineas.push(`$ ${comando}\nbloqueado por politica_comandos (${evaluacion.riesgo}): ${evaluacion.motivo}`);
+        await this.deps.fs.crearDir(dirInformes(dirBatuta, runId));
+        await this.deps.fs.escribirArchivo(
+          join(dirInformes(dirBatuta, runId), "preparacion.log"),
+          lineas.join("\n"),
+        );
+        return { comando, codigoSalida: null, detalle };
+      }
+      if (evaluacion.accion === "registrar") {
+        await this.deps.store.agregar(runId, {
+          tipo: "advertencia",
+          payload: {
+            aviso: "politica_comandos_registrar",
+            origen: "preparacion",
+            comando: sanitizarSalidaPersistida(comando, { maxBytes: 500 }),
+            riesgo: evaluacion.riesgo,
+            motivo: evaluacion.motivo,
+          },
+        });
+      }
       const res = await this.deps.ejecutor.ejecutar(comando, {
         cwd: rutaWorktree,
         timeoutMs: config.limites.timeout_preparacion_seg * 1000,
@@ -418,6 +445,13 @@ export class MotorFlujo {
           break;
         }
         case "ejecutar-subtarea": {
+          await asegurarSpecEnRepoSiCorresponde(
+            this.deps,
+            dirBatuta,
+            runId,
+            config,
+            progreso,
+          );
           const configEfectiva = await this.resolverConfigConEntorno(
             config,
             progreso,

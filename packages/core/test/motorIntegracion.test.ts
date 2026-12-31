@@ -218,12 +218,15 @@ describe("motor integración", () => {
     expect(resumen).toMatch(/intentos/i);
     expect(resumen).toMatch(/tokens/i);
 
-    // Un commit por subtarea en la rama de la ejecución
+    // Un commit de spec en docs/specs/ y un commit por subtarea en la rama de la ejecución
     const progreso = JSON.parse(
       await readFile(join(dirBatuta, "runs", runId, "motor.json"), "utf8"),
-    ) as { worktree: { ruta: string } };
+    ) as { worktree: { ruta: string }; specRepoPath?: string };
     const log = await ejecutor.ejecutar("git log --oneline", { cwd: progreso.worktree.ruta });
-    expect(log.salidaEstandar.trim().split(/\r?\n/)).toHaveLength(3); // init + 2 subtareas
+    expect(log.salidaEstandar.trim().split(/\r?\n/)).toHaveLength(4); // init + spec + 2 subtareas
+    expect(progreso.specRepoPath).toMatch(/^docs\/specs\/SPEC-001-.*\.md$/);
+    expect(existsSync(join(progreso.worktree.ruta, progreso.specRepoPath!))).toBe(true);
+    expect(existsSync(join(repoDir, "docs", "specs"))).toBe(false);
 
     // La rama principal queda intacta
     const headFinal = (await ejecutor.ejecutar("git rev-parse HEAD", { cwd: repoDir })).salidaEstandar.trim();

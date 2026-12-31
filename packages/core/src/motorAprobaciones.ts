@@ -5,6 +5,7 @@ import { parsePlan } from "./plan.js";
 import { formatearSeccionRevision } from "./motorRevisionHelpers.js";
 import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 import { esNoEncontrado } from "./sistema.js";
+import { persistirSpecEnRepo } from "./specsEnRepo.js";
 import {
   guardarProgreso,
   leerConfigRun,
@@ -217,6 +218,36 @@ export async function textoSolicitud(
   }
 }
 
+export async function asegurarSpecEnRepoSiCorresponde(
+  deps: DependenciasMotor,
+  dirBatuta: string,
+  runId: string,
+  config: BatutaConfig,
+  progreso: ProgresoMotor,
+): Promise<string | null> {
+  if (!config.specs_en_repo || !progreso.worktree) {
+    return null;
+  }
+  const spec = await deps.fs.leerArchivo(rutaSpec(dirBatuta, runId));
+  const hash = hashContenido(spec);
+  if (progreso.specRepoPath && progreso.specRepoHash === hash) {
+    return progreso.specRepoPath;
+  }
+  const res = await persistirSpecEnRepo(
+    { fs: deps.fs, git: deps.git },
+    progreso.worktree.ruta,
+    spec,
+    progreso.specRepoPath,
+  );
+  progreso.specRepoPath = res.rutaRelativa;
+  progreso.specRepoHash = hash;
+  if (res.commitHash) {
+    progreso.worktree.ultimoCommit = res.commitHash;
+  }
+  await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+  return res.rutaRelativa;
+}
+
 /**
  * Registra una aprobación. Devuelve el resultado si el documento cambió tras
  * solicitar (hay que aprobar de nuevo) o null para que el llamante continúe.
@@ -240,17 +271,27 @@ export async function aprobarPuerta(
     const spec = await deps.fs.leerArchivo(rutaSpec(dirBatuta, runId));
     const hash = hashContenido(spec);
     const pendiente = progreso.aprobaciones["H1"].pendiente;
+    const config = await leerConfigRun(deps.fs, dirBatuta, runId);
     if (pendiente !== undefined && pendiente !== hash) {
       // El documento cambió tras solicitar: hay que aprobar de nuevo.
       progreso.aprobaciones["H1"] = { aprobada: false, pendiente: hash };
       await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
-      const config = await leerConfigRun(deps.fs, dirBatuta, runId);
       const contenido = await textoSolicitud(deps, dirBatuta, runId, config, puerta);
       await deps.fs.escribirArchivo(rutaSolicitud(dirBatuta, runId, puerta), contenido);
       return { resultado: "pausa-aprobacion", runId, puerta };
     }
     payload["hash_spec"] = hash;
     progreso.aprobaciones["H1"] = { aprobada: true, hash };
+    const specRepoPath = await asegurarSpecEnRepoSiCorresponde(
+      deps,
+      dirBatuta,
+      runId,
+      config,
+      progreso,
+    );
+    if (specRepoPath) {
+      payload["spec_repo_path"] = specRepoPath;
+    }
   } else if (puerta === "H2") {
     const planTexto = await deps.fs.leerArchivo(rutaPlan(dirBatuta, runId));
     const hash = hashContenido(planTexto);
