@@ -290,6 +290,21 @@ export type { FalloEvaluacion } from "./informeFallo.js";
 export { listarEjecuciones } from "./ejecuciones.js";
 export { NotificadorNulo } from "./notificador.js";
 export {
+  asegurarUrlHttps,
+  ocultarTokenTelegram,
+} from "./httpSeguro.js";
+export type { FetchLike } from "./httpSeguro.js";
+export {
+  crearTelegramNotifierDesdeEntorno,
+  ENV_TELEGRAM_BOT_TOKEN,
+  ENV_TELEGRAM_CHAT_ID,
+  formatearMensajeTelegram,
+  MAX_MENSAJE_TELEGRAM_CHARS,
+  ORIGEN_TELEGRAM_API,
+  TelegramNotifier,
+} from "./telegramNotifier.js";
+export type { TelegramNotifierOpciones } from "./telegramNotifier.js";
+export {
   GuionLlamadaSchema,
   GuionSimuladoSchema,
   parseGuion,

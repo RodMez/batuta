@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import {
   AntigravityRunner,
   ClaudeCodeRunner,
+  crearTelegramNotifierDesdeEntorno,
   EjecutorComandosReal,
   ModuloGitReal,
   MotorFlujo,
@@ -138,6 +139,21 @@ export async function indiceGuionActual(
   }
 }
 
+/**
+ * Resuelve el notificador efectivo: si el entorno inyectado no es el nulo por
+ * defecto (p. ej. pruebas), lo respeta; en caso contrario construye
+ * `TelegramNotifier` si las variables de entorno existen.
+ */
+export function resolverNotificador(
+  entorno: EntornoCLI,
+  config: BatutaConfig,
+): Notificador {
+  if (!(entorno.notificador instanceof NotificadorNulo)) {
+    return entorno.notificador;
+  }
+  return crearTelegramNotifierDesdeEntorno(config.notificaciones.eventos);
+}
+
 /** Construye el runner: guionado con `--simulado` o la herramienta real. */
 export function crearRunner(
   entorno: EntornoCLI,
@@ -216,7 +232,7 @@ export async function prepararContinuacion(
     ejecutor: entorno.ejecutor,
     store,
     reloj: entorno.reloj,
-    notificador: entorno.notificador,
+    notificador: resolverNotificador(entorno, config),
     fs: entorno.fs,
   });
   return { dirBatuta, config, store, motor };

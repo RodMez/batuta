@@ -9,6 +9,7 @@ import {
   crearRunner,
   dirBatutaDe,
   leerReglasRepo,
+  resolverNotificador,
   resolverRepo,
   rutaConfig,
   type EntornoCLI,
@@ -146,7 +147,7 @@ async function ejecutarRunInterno(
     ejecutor: entorno.ejecutor,
     store,
     reloj: entorno.reloj,
-    notificador: entorno.notificador,
+    notificador: resolverNotificador(entorno, config),
     fs: entorno.fs,
   });
   const resultado = await motor.iniciar(

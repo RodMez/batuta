@@ -1,6 +1,8 @@
 import {
   DEFAULT_NOTIFICACIONES,
   DEFAULT_POLITICA_COMANDOS,
+  ENV_TELEGRAM_BOT_TOKEN,
+  ENV_TELEGRAM_CHAT_ID,
   construirEntornoSesionAgy,
   resolverTipoRunner,
   sanitizarSalidaPersistida,
@@ -342,12 +344,22 @@ export async function ejecutarChequeos(
     config.notificaciones.canal !== DEFAULT_NOTIFICACIONES.canal ||
     !mismosEventos
   ) {
-    chequeos.push({
-      nombre: "notificaciones",
-      estado: "aviso",
-      detalle:
-        'La configuración personalizada de "notificaciones" aún no tiene efecto en el MVP (se usa NotificadorNulo).',
-    });
+    const faltan = [ENV_TELEGRAM_BOT_TOKEN, ENV_TELEGRAM_CHAT_ID].filter(
+      (nombre) => !process.env[nombre]?.trim(),
+    );
+    if (faltan.length === 0) {
+      chequeos.push({
+        nombre: "notificaciones",
+        estado: "correcto",
+        detalle: `TelegramNotifier activo (eventos: ${config.notificaciones.eventos.join(", ")}).`,
+      });
+    } else {
+      chequeos.push({
+        nombre: "notificaciones",
+        estado: "aviso",
+        detalle: `TelegramNotifier inactivo: faltan variables de entorno (${faltan.join(", ")}). Se usará NotificadorNulo.`,
+      });
+    }
   }
 
   if (config.revision?.habilitada === true) {
