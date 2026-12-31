@@ -378,6 +378,14 @@ export {
   ejecutarArchitectSpec,
 } from "./motorArchitect.js";
 export {
+  condensarTextoDeterminista,
+  construirResumenEventos,
+  estimarTokens,
+  extraerInvariantes,
+  FACTOR_MARGEN_VENTANA,
+  necesitaCondensacion,
+} from "./motorCondensacion.js";
+export {
   esRutaRelativaSegura,
   filtrarCambiosReales,
   huellaCambios,
