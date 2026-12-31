@@ -376,6 +376,16 @@ export {
   tieneCambiosDeBd,
 } from "./motorRevisionHelpers.js";
 export type { UsoTotalRevision } from "./motorRevisionHelpers.js";
+export {
+  construirCorreccionPendiente,
+  crearProgresoCorreccion,
+  formatearFeedbackCorreccion,
+  hayRegresionHallazgos,
+  MAX_FEEDBACK_CORRECCION_CHARS,
+  RUTAS_PROTEGIDAS_CORRECCION,
+  seleccionarArchivosCorreccion,
+  sumarUsoHistorialRevision,
+} from "./motorCorreccion.js";
 export { ejecutarRevision } from "./motorRevision.js";
 export type { ResultadoEjecucionRevision } from "./motorRevision.js";
 export type {
