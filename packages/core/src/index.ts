@@ -109,6 +109,13 @@ export type {
   RiesgoComando,
 } from "./politicaComandos.js";
 export {
+  construirNombreArchivoSpec,
+  extraerSlugSpec,
+  persistirSpecEnRepo,
+  siguienteNumeroSpec,
+} from "./specsEnRepo.js";
+export type { ResultadoPersistirSpec } from "./specsEnRepo.js";
+export {
   MARCADOR_ENTORNO_REDACTADO,
   esReferenciaEntorno,
   redactarEntornoGates,

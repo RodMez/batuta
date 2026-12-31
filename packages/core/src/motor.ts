@@ -12,6 +12,7 @@ import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 import { evaluarPoliticaComando } from "./politicaComandos.js";
 import {
   aprobarPuerta,
+  asegurarSpecEnRepoSiCorresponde,
   limpiarWorktree,
   rechazarPuerta,
   revisarHashes,
@@ -444,6 +445,13 @@ export class MotorFlujo {
           break;
         }
         case "ejecutar-subtarea": {
+          await asegurarSpecEnRepoSiCorresponde(
+            this.deps,
+            dirBatuta,
+            runId,
+            config,
+            progreso,
+          );
           const configEfectiva = await this.resolverConfigConEntorno(
             config,
             progreso,

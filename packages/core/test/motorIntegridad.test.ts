@@ -517,8 +517,10 @@ describe("motor integridad del commit (WP-01b / WP-02)", () => {
         }
         return base;
       },
-      confirmarSubtarea: async () => {
-        commitsIntentados += 1;
+      confirmarSubtarea: async (_ruta, mensaje) => {
+        if (!mensaje.startsWith("docs(specs):")) {
+          commitsIntentados += 1;
+        }
         return {
           creado: true,
           hash: "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222",

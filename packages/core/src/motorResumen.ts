@@ -346,7 +346,8 @@ export async function generarCierre(
           const rutasDiff = cambios
             .map((c) => c.ruta)
             .filter((r) => esRutaRelativaSegura(r))
-            .map((r) => normalizarRutaDiff(r));
+            .map((r) => normalizarRutaDiff(r))
+            .filter((r) => r !== progreso.specRepoPath);
           const pendiente = construirCorreccionPendiente({
             revision: revisionActual,
             numeroCorreccion: intentadas + 1,

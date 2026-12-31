@@ -900,7 +900,7 @@ describe("manejadores de la CLI", () => {
     const specs = chequeos.find((c) => c.nombre === "specs_en_repo");
     const notif = chequeos.find((c) => c.nombre === "notificaciones");
     expect(pol?.estado).toBe("correcto");
-    expect(specs?.estado).toBe("aviso");
+    expect(specs?.estado).toBe("correcto");
     expect(notif?.estado).toBe("aviso");
 
     // Cuando un gate o preparacion queda en pedir_confirmacion, preflight marca ERROR.

@@ -375,9 +375,9 @@ export async function ejecutarChequeos(
   if (config.specs_en_repo === false) {
     chequeos.push({
       nombre: "specs_en_repo",
-      estado: "aviso",
+      estado: "correcto",
       detalle:
-        'La opción "specs_en_repo: false" aún no tiene efecto; las especificaciones siguen guardándose en .batuta/runs/<run_id>/.',
+        'specs_en_repo: false activo; las especificaciones aprobadas se guardan únicamente en .batuta/runs/<run_id>/spec.md.',
     });
   }
 
