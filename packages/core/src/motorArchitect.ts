@@ -13,6 +13,7 @@ import type { BatutaConfig } from "./config.js";
 import type { CambioArchivo } from "./diffPolicy.js";
 import { resolverDirectorioWorktrees } from "./git.js";
 import { escribirContextoArchitectEnWorktree } from "./motorContexto.js";
+import { ejecutarScout } from "./motorScout.js";
 import { filtrarCambiosReales, huellaCambios } from "./motorSoloLectura.js";
 import {
   comprobarLimites,
@@ -446,7 +447,13 @@ export async function ejecutarArchitectSpec(
   config: BatutaConfig,
 ): Promise<ResultadoMotor | null> {
   const progreso = await leerProgreso(deps.fs, dirBatuta, runId);
-  const brief = await deps.fs.leerArchivo(rutaBrief(dirBatuta, runId));
+  const briefOriginal = await deps.fs.leerArchivo(rutaBrief(dirBatuta, runId));
+  let brief = briefOriginal;
+  if (config.scout?.habilitado === true) {
+    const resScout = await ejecutarScout(deps, dirBatuta, runId, config, progreso, briefOriginal);
+    if (resScout.tipo === "pausa") return resScout.resultado;
+    brief = `${briefOriginal}\n\n${resScout.contextoMarkdown}`;
+  }
   const llamada = await invocarArchitect({
     deps,
     dirBatuta,

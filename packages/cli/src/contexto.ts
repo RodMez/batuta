@@ -2,10 +2,12 @@ import { join, resolve } from "node:path";
 import {
   AntigravityRunner,
   ClaudeCodeRunner,
+  crearTelegramNotifierDesdeEntorno,
   EjecutorComandosReal,
   ModuloGitReal,
   MotorFlujo,
   NotificadorNulo,
+  OpenCodeRunner,
   RunnerGuionado,
   esNoEncontrado,
   leerConfigRun,
@@ -24,6 +26,7 @@ import {
   type ProgresoMotor,
   type Reloj,
   type SistemaArchivos,
+  type TaskSource,
 } from "@batuta/core";
 
 import { validarRunId } from "./salida.js";
@@ -35,6 +38,7 @@ export interface EntornoCLI {
   ejecutor: EjecutorComandos;
   git: ModuloGit;
   notificador: Notificador;
+  taskSource?: TaskSource;
 }
 
 /** Entorno de producción: disco, reloj y ejecutores reales. */
@@ -138,6 +142,21 @@ export async function indiceGuionActual(
   }
 }
 
+/**
+ * Resuelve el notificador efectivo: si el entorno inyectado no es el nulo por
+ * defecto (p. ej. pruebas), lo respeta; en caso contrario construye
+ * `TelegramNotifier` si las variables de entorno existen.
+ */
+export function resolverNotificador(
+  entorno: EntornoCLI,
+  config: BatutaConfig,
+): Notificador {
+  if (!(entorno.notificador instanceof NotificadorNulo)) {
+    return entorno.notificador;
+  }
+  return crearTelegramNotifierDesdeEntorno(config.notificaciones.eventos);
+}
+
 /** Construye el runner: guionado con `--simulado` o la herramienta real. */
 export function crearRunner(
   entorno: EntornoCLI,
@@ -168,9 +187,7 @@ export function crearRunner(
   if (tipo === "claude-code") {
     return new ClaudeCodeRunner(entorno.ejecutor, config);
   }
-  throw new Error(
-    `Runner "${tipo}" no soportado en este hito (usa "claude-code" o "antigravity").`,
-  );
+  return new OpenCodeRunner(entorno.ejecutor, config);
 }
 
 export interface DepsEjecucion {
@@ -216,7 +233,7 @@ export async function prepararContinuacion(
     ejecutor: entorno.ejecutor,
     store,
     reloj: entorno.reloj,
-    notificador: entorno.notificador,
+    notificador: resolverNotificador(entorno, config),
     fs: entorno.fs,
   });
   return { dirBatuta, config, store, motor };

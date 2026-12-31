@@ -36,6 +36,7 @@ export {
   parseArchitectPlanOutput,
   parseArchitectSpecOutput,
   parseReviewerOutput,
+  parseScoutOutput,
   ReportedCheckSchema,
   REVIEW_VERDICTS,
   REVIEWER_ROLES,
@@ -44,6 +45,9 @@ export {
   ReviewerRoleSchema,
   ReviewFindingSchema,
   ReviewVerdictSchema,
+  ScoutArchivoSchema,
+  ScoutOutputJsonSchema,
+  ScoutOutputSchema,
   TIPO_ESQUEMA_SALIDA_VALUES,
 } from "./agentContract.js";
 export type {
@@ -59,6 +63,8 @@ export type {
   ReviewerRole,
   ReviewFinding,
   ReviewVerdict,
+  ScoutArchivo,
+  ScoutOutput,
   TipoEsquemaSalida,
 } from "./agentContract.js";
 export {
@@ -77,6 +83,7 @@ export {
   RevisionAlAgotarSchema,
   RevisionConfigSchema,
   RevisionPoliticaSchema,
+  ScoutConfigSchema,
   seleccionarGatesPorFase,
   sinGatesDeSubtarea,
 } from "./config.js";
@@ -87,6 +94,7 @@ export type {
   RevisionAlAgotar,
   RevisionConfig,
   RevisionPolitica,
+  ScoutConfig,
 } from "./config.js";
 export {
   MARCADOR_ENTORNO_REDACTADO,
@@ -290,6 +298,21 @@ export type { FalloEvaluacion } from "./informeFallo.js";
 export { listarEjecuciones } from "./ejecuciones.js";
 export { NotificadorNulo } from "./notificador.js";
 export {
+  asegurarUrlHttps,
+  ocultarTokenTelegram,
+} from "./httpSeguro.js";
+export type { FetchLike } from "./httpSeguro.js";
+export {
+  crearTelegramNotifierDesdeEntorno,
+  ENV_TELEGRAM_BOT_TOKEN,
+  ENV_TELEGRAM_CHAT_ID,
+  formatearMensajeTelegram,
+  MAX_MENSAJE_TELEGRAM_CHARS,
+  ORIGEN_TELEGRAM_API,
+  TelegramNotifier,
+} from "./telegramNotifier.js";
+export type { TelegramNotifierOpciones } from "./telegramNotifier.js";
+export {
   GuionLlamadaSchema,
   GuionSimuladoSchema,
   parseGuion,
@@ -362,6 +385,29 @@ export {
   ejecutarArchitectPlan,
   ejecutarArchitectSpec,
 } from "./motorArchitect.js";
+export { ejecutarScout, formatearContextoScout } from "./motorScout.js";
+export { rutaScout } from "./motorRutas.js";
+export {
+  extraerSiguienteUrlLink,
+  formatearBriefDesdeIssue,
+  GithubIssueTaskSource,
+  MAX_CUERPO_ISSUE_CHARS,
+  MAX_PAGINAS_EVENTOS_ISSUE,
+  ORIGEN_GITHUB_API,
+} from "./taskSource.js";
+export type {
+  BriefExterno,
+  GithubIssueTaskSourceOpciones,
+  TaskSource,
+} from "./taskSource.js";
+export {
+  condensarTextoDeterminista,
+  construirResumenEventos,
+  estimarTokens,
+  extraerInvariantes,
+  FACTOR_MARGEN_VENTANA,
+  necesitaCondensacion,
+} from "./motorCondensacion.js";
 export {
   esRutaRelativaSegura,
   filtrarCambiosReales,
@@ -445,6 +491,14 @@ export type {
   PermisosRol,
   UsoAgente,
 } from "./agentRunner.js";
+export {
+  construirInvocacionOpenCode,
+  OpenCodeRunner,
+  parsearSalidaOpenCode,
+  resolverEjecutableOpenCode,
+  verificarPreflightOpenCode,
+} from "./openCodeRunner.js";
+export type { InvocacionOpenCodeParams } from "./openCodeRunner.js";
 export {
   resolverDentro,
   sanitizarTaskIdParaArchivo,
