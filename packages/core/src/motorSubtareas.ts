@@ -17,6 +17,7 @@ import {
   type FalloEvaluacion,
 } from "./informeFallo.js";
 import { dirInformes, guardarProgreso, leerProgreso, leerReglasRepo, rutaPlan, rutaSpec } from "./motorRutas.js";
+import { crearProgresoCorreccion } from "./motorCorreccion.js";
 import { comprobarLimites, emitirAdvertenciaCostos, fallarEjecucion, registrarUso } from "./motorLimites.js";
 import { construirPrompt, construirPromptCortoAgy } from "./motorPrompts.js";
 import { escribirContextoEnWorktree } from "./motorContexto.js";
@@ -57,6 +58,96 @@ export function decidirRolReintento(
   return "software-engineer";
 }
 
+export interface OpcionesCorreccion {
+  correccionId: string;
+  rondaOrigen: number;
+  commitPreFix: string;
+  maxIntentos: number;
+  maxContinuaciones: number;
+}
+
+async function cerrarCorreccionFallida(
+  deps: DependenciasMotor,
+  dirBatuta: string,
+  runId: string,
+  progreso: ProgresoMotor,
+  correccion: OpcionesCorreccion,
+  motivo: string,
+): Promise<void> {
+  if (progreso.worktree) {
+    await deps.git.volverACommit(progreso.worktree.ruta, correccion.commitPreFix);
+    progreso.worktree.ultimoCommit = correccion.commitPreFix;
+  }
+  progreso.correccionesEjecutadas = [
+    ...(progreso.correccionesEjecutadas ?? []),
+    {
+      id: correccion.correccionId,
+      rondaOrigen: correccion.rondaOrigen,
+      commitPreFix: correccion.commitPreFix,
+      commitResultado: null,
+      estado: "fallida",
+      motivo,
+    },
+  ];
+  if (progreso.revision) {
+    progreso.revision.motivoDetencion = "gates_fallidos";
+  }
+  progreso.correccionPendiente = undefined;
+  progreso.correccionSubtarea = undefined;
+  await deps.store.agregar(runId, {
+    tipo: "checkpoint_creado",
+    paso: correccion.correccionId,
+    payload: { commit: correccion.commitPreFix, revertida: true, motivo },
+  });
+  await deps.store.agregar(runId, {
+    tipo: "advertencia",
+    paso: correccion.correccionId,
+    payload: { aviso: "correccion_fallida", correccion_id: correccion.correccionId, motivo },
+  });
+  await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+}
+
+/** Ejecuta la subtarea sintética `REV-FIX-<N>` guardada en `progreso.correccionPendiente`. */
+export async function ejecutarCorreccion(
+  deps: DependenciasMotor,
+  dirBatuta: string,
+  runId: string,
+  config: BatutaConfig,
+): Promise<ResultadoMotor | null> {
+  const progreso = await leerProgreso(deps.fs, dirBatuta, runId);
+  const pendiente = progreso.correccionPendiente;
+  if (!pendiente) return null;
+  const planTexto = await deps.fs.leerArchivo(rutaPlan(dirBatuta, runId));
+  const plan = parsePlan(JSON.parse(planTexto) as unknown);
+  const spec = await deps.fs.leerArchivo(rutaSpec(dirBatuta, runId));
+  const reglasRepo = await leerReglasRepo(deps.fs, dirBatuta, runId);
+  const sub = progreso.correccionSubtarea ?? crearProgresoCorreccion(pendiente.subtarea.id);
+  if (sub.informes.length === 0 && pendiente.feedback.trim().length > 0) {
+    sub.informes.push(pendiente.feedback);
+  }
+  progreso.correccionSubtarea = sub;
+  await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
+  return ejecutarBucleSubtarea(
+    deps,
+    dirBatuta,
+    runId,
+    config,
+    progreso,
+    plan,
+    spec,
+    reglasRepo,
+    pendiente.subtarea,
+    sub,
+    {
+      correccionId: pendiente.subtarea.id,
+      rondaOrigen: pendiente.rondaOrigen,
+      commitPreFix: pendiente.commitPreFix,
+      maxIntentos: Math.min(config.limites.intentos_por_subtarea, 2),
+      maxContinuaciones: Math.min(config.limites.continuaciones_por_subtarea, 1),
+    },
+  );
+}
+
 export async function ejecutarSubtarea(
   deps: DependenciasMotor,
   dirBatuta: string,
@@ -77,11 +168,40 @@ export async function ejecutarSubtarea(
     await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
     return null;
   }
+  return ejecutarBucleSubtarea(
+    deps,
+    dirBatuta,
+    runId,
+    config,
+    progreso,
+    plan,
+    spec,
+    reglasRepo,
+    subtarea,
+    sub,
+  );
+}
+
+async function ejecutarBucleSubtarea(
+  deps: DependenciasMotor,
+  dirBatuta: string,
+  runId: string,
+  config: BatutaConfig,
+  progreso: ProgresoMotor,
+  plan: ReturnType<typeof parsePlan>,
+  spec: string,
+  reglasRepo: string,
+  subtarea: Subtask,
+  sub: ProgresoSubtarea,
+  correccion?: OpcionesCorreccion,
+): Promise<ResultadoMotor | null> {
   if (!progreso.worktree) {
     throw new Error(`Sin worktree para ${runId}`);
   }
 
-  const maxIntentos = config.limites.intentos_por_subtarea;
+  const maxIntentos = correccion?.maxIntentos ?? config.limites.intentos_por_subtarea;
+  const maxContinuaciones =
+    correccion?.maxContinuaciones ?? config.limites.continuaciones_por_subtarea;
   let continuacionResumen: { resumen: string; notas: string } | null = null;
 
   for (;;) {
@@ -109,6 +229,10 @@ export async function ejecutarSubtarea(
       const siguiente = decidirRolReintento(sub, maxIntentos);
       if (siguiente === null) {
         const motivo = `Subtarea ${subtarea.id} fallida tras ${sub.intentos} intentos`;
+        if (correccion) {
+          await cerrarCorreccionFallida(deps, dirBatuta, runId, progreso, correccion, motivo);
+          return null;
+        }
         return fallarEjecucion(deps, dirBatuta, runId, progreso, motivo);
       }
       rol = siguiente;
@@ -370,8 +494,15 @@ export async function ejecutarSubtarea(
         sub,
         fallo,
         true,
-        { modelo: decision.modelo, costoUsd: costoUsdEfectivo, yaEnVerify: false, uso: resultado.uso },
+        {
+          modelo: decision.modelo,
+          costoUsd: costoUsdEfectivo,
+          yaEnVerify: false,
+          uso: resultado.uso,
+          correccion,
+        },
       );
+      if (salida === "correccion-fallida") return null;
       if (salida) return salida;
       continuacionResumen = null;
       continue;
@@ -388,7 +519,11 @@ export async function ejecutarSubtarea(
           ? output.blocking_question
           : "El agente necesita una respuesta para continuar.";
       progreso.preguntasUsadas += 1;
-      progreso.esperaEntrada = { pregunta, subtareaId: subtarea.id };
+      progreso.esperaEntrada = {
+        pregunta,
+        subtareaId: subtarea.id,
+        ...(correccion ? { correccionId: correccion.correccionId } : {}),
+      };
       await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
       await deps.store.agregar(runId, {
         tipo: "entrada_requerida",
@@ -414,11 +549,11 @@ export async function ejecutarSubtarea(
     }
 
     if (output.status === "NEEDS_CONTINUATION") {
-      if (sub.continuaciones >= config.limites.continuaciones_por_subtarea) {
+      if (sub.continuaciones >= maxContinuaciones) {
         const fallo: FalloEvaluacion = {
           tipo: "agente",
           motivo: "continuaciones_agotadas",
-          detalle: `Máximo de continuaciones (${config.limites.continuaciones_por_subtarea}) superado`,
+          detalle: `Máximo de continuaciones (${maxContinuaciones}) superado`,
         };
         const salida = await registrarFalloIntento(
           deps,
@@ -429,8 +564,15 @@ export async function ejecutarSubtarea(
           sub,
           fallo,
           true,
-          { modelo: decision.modelo, costoUsd: costoUsdEfectivo, yaEnVerify: false, uso: resultado.uso },
+          {
+            modelo: decision.modelo,
+            costoUsd: costoUsdEfectivo,
+            yaEnVerify: false,
+            uso: resultado.uso,
+            correccion,
+          },
         );
+        if (salida === "correccion-fallida") return null;
         if (salida) return salida;
         continuacionResumen = null;
         continue;
@@ -472,8 +614,15 @@ export async function ejecutarSubtarea(
         sub,
         fallo,
         true,
-        { modelo: decision.modelo, costoUsd: costoUsdEfectivo, yaEnVerify: false, uso: resultado.uso },
+        {
+          modelo: decision.modelo,
+          costoUsd: costoUsdEfectivo,
+          yaEnVerify: false,
+          uso: resultado.uso,
+          correccion,
+        },
       );
+      if (salida === "correccion-fallida") return null;
       if (salida) return salida;
       continuacionResumen = null;
       continue;
@@ -493,8 +642,9 @@ export async function ejecutarSubtarea(
       decision.modelo,
       costoUsdEfectivo,
       resultado.uso,
+      correccion,
     );
-    if (evaluacion === "completada") {
+    if (evaluacion === "completada" || evaluacion === "correccion-fallida") {
       return null;
     }
     if (evaluacion !== null) return evaluacion;
@@ -515,8 +665,9 @@ export async function registrarFalloIntento(
     costoUsd: number;
     yaEnVerify: boolean;
     uso?: { tokensEntrada: number; tokensSalida: number; turnos?: number };
+    correccion?: OpcionesCorreccion;
   },
-): Promise<ResultadoMotor | null> {
+): Promise<ResultadoMotor | "correccion-fallida" | null> {
   const informe = recortarInformeFallo(fallo);
   const firma = firmaFallo(fallo);
   if (!evento.yaEnVerify) {
@@ -546,9 +697,14 @@ export async function registrarFalloIntento(
       progreso.worktree.ultimoCommit,
     );
   }
-  const siguiente = decidirRolReintento(sub, config.limites.intentos_por_subtarea);
+  const maxIntentos = evento.correccion?.maxIntentos ?? config.limites.intentos_por_subtarea;
+  const siguiente = decidirRolReintento(sub, maxIntentos);
   if (siguiente === null) {
     const motivo = `Subtarea ${sub.id} fallida tras ${sub.intentos} intentos: ${informe}`;
+    if (evento.correccion) {
+      await cerrarCorreccionFallida(deps, dirBatuta, runId, progreso, evento.correccion, motivo);
+      return "correccion-fallida";
+    }
     return fallarEjecucion(deps, dirBatuta, runId, progreso, motivo);
   }
   if (siguiente === "debugger") {
@@ -579,7 +735,8 @@ export async function evaluarExito(
   modelo: string,
   costoUsd: number,
   uso?: { tokensEntrada: number; tokensSalida: number; turnos?: number },
-): Promise<ResultadoMotor | "completada" | null> {
+  correccion?: OpcionesCorreccion,
+): Promise<ResultadoMotor | "completada" | "correccion-fallida" | null> {
   if (!progreso.worktree) throw new Error(`Sin worktree para ${runId}`);
   await deps.store.agregar(runId, {
     tipo: "agente_completado",
@@ -631,7 +788,7 @@ export async function evaluarExito(
       sub,
       fallo,
       true,
-      { modelo, costoUsd, yaEnVerify: true },
+      { modelo, costoUsd, yaEnVerify: true, correccion },
     );
   }
 
@@ -670,7 +827,7 @@ export async function evaluarExito(
       sub,
       fallo,
       true,
-      { modelo, costoUsd, yaEnVerify: true },
+      { modelo, costoUsd, yaEnVerify: true, correccion },
     );
   }
   await deps.store.agregar(runId, {
@@ -726,7 +883,7 @@ export async function evaluarExito(
         sub,
         fallo,
         false,
-        { modelo, costoUsd, yaEnVerify: true },
+        { modelo, costoUsd, yaEnVerify: true, correccion },
       );
     }
 
@@ -766,7 +923,7 @@ export async function evaluarExito(
         sub,
         fallo,
         true,
-        { modelo, costoUsd, yaEnVerify: true },
+        { modelo, costoUsd, yaEnVerify: true, correccion },
       );
     }
     const violacionesPost = evaluarDiff(cambiosPostGates, politicaDiff);
@@ -794,7 +951,7 @@ export async function evaluarExito(
         sub,
         fallo,
         true,
-        { modelo, costoUsd, yaEnVerify: true },
+        { modelo, costoUsd, yaEnVerify: true, correccion },
       );
     }
     await deps.store.agregar(runId, {
@@ -832,7 +989,7 @@ export async function evaluarExito(
       sub,
       fallo,
       true,
-      { modelo, costoUsd, yaEnVerify: true },
+      { modelo, costoUsd, yaEnVerify: true, correccion },
     );
   }
   const hash = resCommit.hash;
@@ -845,7 +1002,22 @@ export async function evaluarExito(
   sub.completada = true;
   sub.commit = hash;
   progreso.worktree.ultimoCommit = hash;
-  progreso.subtareaIndice += 1;
+  if (correccion) {
+    progreso.correccionesEjecutadas = [
+      ...(progreso.correccionesEjecutadas ?? []),
+      {
+        id: correccion.correccionId,
+        rondaOrigen: correccion.rondaOrigen,
+        commitPreFix: correccion.commitPreFix,
+        commitResultado: hash,
+        estado: "aplicada",
+      },
+    ];
+    progreso.correccionPendiente = undefined;
+    progreso.correccionSubtarea = undefined;
+  } else {
+    progreso.subtareaIndice += 1;
+  }
   await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
   return "completada";
 }

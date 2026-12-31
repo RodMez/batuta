@@ -398,10 +398,12 @@ export type {
 } from "./motorTipos.js";
 export {
   decidirRolReintento,
+  ejecutarCorreccion,
   ejecutarSubtarea,
   evaluarExito,
   registrarFalloIntento,
 } from "./motorSubtareas.js";
+export type { OpcionesCorreccion } from "./motorSubtareas.js";
 export { generarCierre, textoResumen } from "./motorResumen.js";
 export {
   dirInformes,
