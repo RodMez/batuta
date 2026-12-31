@@ -1,7 +1,11 @@
 import { z } from "zod";
-import type { Gate } from "./config.js";
+import type { Gate, PoliticaComandos } from "./config.js";
 import type { EjecutorComandos } from "./commandRunner.js";
 import { EjecutorComandosReal } from "./commandRunner.js";
+import {
+  evaluarPoliticaComando,
+  type EvaluacionPoliticaComando,
+} from "./politicaComandos.js";
 import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 
 /** Resultado de la ejecución de un gate individual. */
@@ -94,6 +98,10 @@ export interface OpcionesEjecucionGates {
   continuarTrasFallo?: boolean;
   limiteSalidaBytes?: number;
   sanear?: boolean;
+  politicaComandos?: PoliticaComandos;
+  alRegistrarComando?: (
+    evento: EvaluacionPoliticaComando & { nombre: string; comando: string },
+  ) => void | Promise<void>;
 }
 
 /**
@@ -115,6 +123,47 @@ export async function ejecutarGates(
 
   for (let i = 0; i < gates.length; i += 1) {
     const gate = gates[i]!;
+    if (opciones?.politicaComandos) {
+      const evaluacion = evaluarPoliticaComando(
+        gate.comando,
+        opciones.politicaComandos,
+      );
+      if (evaluacion.accion === "pedir_confirmacion") {
+        const resultadoBloqueado: ResultadoGate = {
+          nombre: gate.nombre,
+          comando: gate.comando,
+          resultado: "falla",
+          codigo_salida: null,
+          duracion_ms: 0,
+          timeout_vencido: false,
+          salida_estandar: "",
+          salida_error: sanear
+            ? sanitizarSalidaPersistida(
+                `Comando bloqueado por politica_comandos (riesgo=${evaluacion.riesgo}, accion=pedir_confirmacion): ${evaluacion.motivo}`,
+              )
+            : `Comando bloqueado por politica_comandos (riesgo=${evaluacion.riesgo}, accion=pedir_confirmacion): ${evaluacion.motivo}`,
+        };
+        ResultadoGateSchema.parse(resultadoBloqueado);
+        resultados.push(resultadoBloqueado);
+        if (!continuarTrasFallo) {
+          for (const restante of gates.slice(i + 1)) {
+            gatesOmitidos.push({
+              nombre: restante.nombre,
+              motivo: `omitido tras bloqueo de "${gate.nombre}"`,
+            });
+          }
+          break;
+        }
+        continue;
+      }
+      if (evaluacion.accion === "registrar" && opciones.alRegistrarComando) {
+        await opciones.alRegistrarComando({
+          ...evaluacion,
+          nombre: gate.nombre,
+          comando: gate.comando,
+        });
+      }
+    }
     const res = await ejecutor.ejecutar(gate.comando, {
       cwd: directorio,
       timeoutMs: gate.timeout_seg * 1000,

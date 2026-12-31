@@ -868,7 +868,7 @@ describe("manejadores de la CLI", () => {
     });
   });
 
-  it("WP-26 (C-18): preflight reporta politica_comandos no-default como ERROR y specs_en_repo/notificaciones sin efecto como AVISO", async () => {
+  it("preflight evalua politica_comandos real y avisa specs_en_repo/notificaciones", async () => {
     const { repoDir, limpiar } = await crearRepoDesechable();
     limpiezas.push(limpiar);
     const configPath = join(repoDir, "batuta.yaml");
@@ -899,9 +899,58 @@ describe("manejadores de la CLI", () => {
     const pol = chequeos.find((c) => c.nombre === "politica_comandos");
     const specs = chequeos.find((c) => c.nombre === "specs_en_repo");
     const notif = chequeos.find((c) => c.nombre === "notificaciones");
-    expect(pol?.estado).toBe("error");
+    expect(pol?.estado).toBe("correcto");
     expect(specs?.estado).toBe("aviso");
     expect(notif?.estado).toBe("aviso");
+
+    // Cuando un gate o preparacion queda en pedir_confirmacion, preflight marca ERROR.
+    await writeFile(
+      configPath,
+      [
+        "proyecto: .",
+        "gates:",
+        "  - { nombre: deps, comando: 'npm ci', timeout_seg: 10 }",
+        "politica_comandos:",
+        "  bajo: permitir",
+        "  medio: pedir_confirmacion",
+        "  alto: pedir_confirmacion",
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+    const { chequeos: chequeosBloqueo } = await ejecutarChequeos(entornoReal(), {
+      repoDir,
+      configPath,
+      simulado: true,
+    });
+    const polBloqueo = chequeosBloqueo.find((c) => c.nombre === "politica_comandos");
+    expect(polBloqueo?.estado).toBe("error");
+    expect(polBloqueo?.detalle).toContain("gate:deps");
+
+    // Cuando un comando queda en registrar con politica personalizada, preflight marca AVISO.
+    await writeFile(
+      configPath,
+      [
+        "proyecto: .",
+        "preparacion: ['npm ci']",
+        "gates:",
+        "  - { nombre: ok, comando: 'node -v', timeout_seg: 10 }",
+        "politica_comandos:",
+        "  bajo: registrar",
+        "  medio: registrar",
+        "  alto: pedir_confirmacion",
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+    const { chequeos: chequeosAviso } = await ejecutarChequeos(entornoReal(), {
+      repoDir,
+      configPath,
+      simulado: true,
+    });
+    const polAviso = chequeosAviso.find((c) => c.nombre === "politica_comandos");
+    expect(polAviso?.estado).toBe("aviso");
+    expect(polAviso?.detalle).toContain("preparacion[0]");
 
     // Con valores por defecto no emite esos chequeos
     await writeFile(configPath, CONFIG_LIBRE, "utf8");

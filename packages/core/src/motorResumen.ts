@@ -16,6 +16,7 @@ import {
 } from "./motorRevisionHelpers.js";
 import { esRutaRelativaSegura, filtrarCambiosReales } from "./motorSoloLectura.js";
 import { dirInformes, guardarProgreso, leerProgreso, rutaResumen } from "./motorRutas.js";
+import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 import type { DependenciasMotor, ProgresoMotor, ResultadoMotor } from "./motorTipos.js";
 import { resolverDentro } from "./rutasSeguras.js";
 
@@ -39,6 +40,21 @@ async function ejecutarGatesFinales(
   const informe = await ejecutarGates(gatesFinales, progreso.worktree.ruta, {
     ejecutor: deps.ejecutor,
     entornoExtra: config.entorno_gates,
+    politicaComandos: config.politica_comandos,
+    alRegistrarComando: async (ev) => {
+      await deps.store.agregar(runId, {
+        tipo: "advertencia",
+        paso: "FINAL",
+        payload: {
+          aviso: "politica_comandos_registrar",
+          origen: "gate",
+          nombre: ev.nombre,
+          comando: sanitizarSalidaPersistida(ev.comando, { maxBytes: 500 }),
+          riesgo: ev.riesgo,
+          motivo: ev.motivo,
+        },
+      });
+    },
   });
   const carpetaInformes = dirInformes(dirBatuta, runId);
   await deps.fs.crearDir(carpetaInformes);

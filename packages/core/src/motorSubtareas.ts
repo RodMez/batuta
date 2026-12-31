@@ -31,6 +31,7 @@ import { parsePlan } from "./plan.js";
 import type { Subtask } from "./plan.js";
 import { dirRun } from "./runStore.js";
 import { resolverDentro, sanitizarTaskIdParaArchivo } from "./rutasSeguras.js";
+import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 import { seleccionarModelo } from "./seleccionModelo.js";
 import { rutaEspera } from "./motorRutas.js";
 
@@ -857,6 +858,21 @@ export async function evaluarExito(
     const informe = await ejecutarGates(gatesSubtarea, progreso.worktree.ruta, {
       ejecutor: deps.ejecutor,
       entornoExtra: config.entorno_gates,
+      politicaComandos: config.politica_comandos,
+      alRegistrarComando: async (ev) => {
+        await deps.store.agregar(runId, {
+          tipo: "advertencia",
+          paso: subtarea.id,
+          payload: {
+            aviso: "politica_comandos_registrar",
+            origen: "gate",
+            nombre: ev.nombre,
+            comando: sanitizarSalidaPersistida(ev.comando, { maxBytes: 500 }),
+            riesgo: ev.riesgo,
+            motivo: ev.motivo,
+          },
+        });
+      },
     });
     const carpetaInformes = dirInformes(dirBatuta, runId);
     await deps.fs.crearDir(carpetaInformes);

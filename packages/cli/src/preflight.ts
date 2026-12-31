@@ -1,9 +1,10 @@
 import {
   DEFAULT_NOTIFICACIONES,
-  DEFAULT_POLITICA_COMANDOS,
   ENV_TELEGRAM_BOT_TOKEN,
   ENV_TELEGRAM_CHAT_ID,
   construirEntornoSesionAgy,
+  esPoliticaComandosPorDefecto,
+  evaluarPoliticaComando,
   resolverTipoRunner,
   sanitizarSalidaPersistida,
   verificarPreflightClaudeCode,
@@ -328,18 +329,46 @@ export async function ejecutarChequeos(
     });
   }
 
-  // Opciones parseadas que aún no tienen efecto en el MVP (WP-26 / C-18).
+  // Evaluación real de `politica_comandos` sobre `preparacion` y `gates`.
   const pol = config.politica_comandos;
-  if (
-    pol.bajo !== DEFAULT_POLITICA_COMANDOS.bajo ||
-    pol.medio !== DEFAULT_POLITICA_COMANDOS.medio ||
-    pol.alto !== DEFAULT_POLITICA_COMANDOS.alto
-  ) {
+  const esPolDefault = esPoliticaComandosPorDefecto(pol);
+  const comandosEvaluar = [
+    ...config.preparacion.map((comando, idx) => ({
+      etiqueta: `preparacion[${idx}]`,
+      comando,
+    })),
+    ...config.gates.map((g) => ({
+      etiqueta: `gate:${g.nombre}`,
+      comando: g.comando,
+    })),
+  ];
+  const bloqueados: string[] = [];
+  const registrados: string[] = [];
+  for (const item of comandosEvaluar) {
+    const ev = evaluarPoliticaComando(item.comando, pol);
+    if (ev.accion === "pedir_confirmacion") {
+      bloqueados.push(`${item.etiqueta} (${ev.riesgo}: ${ev.motivo})`);
+    } else if (ev.accion === "registrar") {
+      registrados.push(`${item.etiqueta} (${ev.riesgo})`);
+    }
+  }
+  if (bloqueados.length > 0) {
     chequeos.push({
       nombre: "politica_comandos",
       estado: "error",
-      detalle:
-        'La opción "politica_comandos" personalizada aún no se aplica en el motor; usa los valores por defecto (bajo: permitir, medio: registrar, alto: pedir_confirmacion) o elimínala.',
+      detalle: `Comandos bloqueados por politica_comandos (pedir_confirmacion): ${bloqueados.join(", ")}.`,
+    });
+  } else if (!esPolDefault && registrados.length > 0) {
+    chequeos.push({
+      nombre: "politica_comandos",
+      estado: "aviso",
+      detalle: `Política personalizada activa; comandos que se registrarán: ${registrados.join(", ")}.`,
+    });
+  } else if (!esPolDefault) {
+    chequeos.push({
+      nombre: "politica_comandos",
+      estado: "correcto",
+      detalle: `Política personalizada activa (bajo: ${pol.bajo}, medio: ${pol.medio}, alto: ${pol.alto}); sin comandos bloqueados.`,
     });
   }
 
