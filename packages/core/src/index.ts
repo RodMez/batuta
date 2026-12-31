@@ -72,7 +72,9 @@ export {
   parseBatutaConfig,
   parseBatutaConfigYaml,
   resolverTipoRunner,
+  REVISION_AL_AGOTAR,
   REVISION_POLITICAS,
+  RevisionAlAgotarSchema,
   RevisionConfigSchema,
   RevisionPoliticaSchema,
   seleccionarGatesPorFase,
@@ -82,6 +84,7 @@ export type {
   BatutaConfig,
   Gate,
   GateFase,
+  RevisionAlAgotar,
   RevisionConfig,
   RevisionPolitica,
 } from "./config.js";
