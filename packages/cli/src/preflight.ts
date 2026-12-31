@@ -7,6 +7,7 @@ import {
   resolverTipoRunner,
   sanitizarSalidaPersistida,
   verificarPreflightClaudeCode,
+  verificarPreflightOpenCode,
   type BatutaConfig,
 } from "@batuta/core";
 import { cargarConfiguracion, type EntornoCLI } from "./contexto.js";
@@ -251,11 +252,23 @@ export async function ejecutarChequeos(
       });
     }
   } else if (!opciones.simulado && tipoRunner === "opencode") {
-    chequeos.push({
-      nombre: "herramienta",
-      estado: "error",
-      detalle: `Runner "opencode" no soportado en este hito (usa "claude-code" o "antigravity").`,
-    });
+    const preflight = await verificarPreflightOpenCode(
+      entorno.ejecutor,
+      config.runner?.bin_path ?? "opencode",
+    );
+    if (!preflight.ok) {
+      chequeos.push({
+        nombre: "herramienta",
+        estado: "error",
+        detalle: preflight.mensaje ?? "OpenCode CLI no está disponible.",
+      });
+    } else {
+      chequeos.push({
+        nombre: "herramienta",
+        estado: "correcto",
+        detalle: `OpenCode CLI compatible (versión ${preflight.version ?? "desconocida"}).`,
+      });
+    }
   } else {
     chequeos.push({
       nombre: "herramienta",
@@ -284,12 +297,16 @@ export async function ejecutarChequeos(
   const sinDefinir = config.variables_modelo.filter(
     (nombre) => process.env[nombre] === undefined,
   );
-  if (!opciones.simulado && tipoRunner === "claude-code" && config.variables_modelo.length === 0) {
+  if (
+    !opciones.simulado &&
+    (tipoRunner === "claude-code" || tipoRunner === "opencode") &&
+    config.variables_modelo.length === 0
+  ) {
     chequeos.push({
       nombre: "variables",
       estado: "error",
       detalle:
-        'Configuración explícita requerida: define "variables_modelo" (por ejemplo ["ANTHROPIC_API_KEY"]) para usar el ejecutor "claude-code".',
+        `Configuración explícita requerida: define "variables_modelo" (por ejemplo ["ANTHROPIC_API_KEY"]) para usar el ejecutor "${tipoRunner}".`,
     });
   } else if (sinDefinir.length > 0) {
     chequeos.push({

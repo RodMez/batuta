@@ -5,6 +5,7 @@ import {
   AntigravityRunner,
   ClaudeCodeRunner,
   EjecutorComandosReal,
+  OpenCodeRunner,
   parseBatutaConfigYaml,
   type EjecutorComandos,
   type ResultadoComando,
@@ -421,17 +422,18 @@ describe("manejadores de la CLI", () => {
     expect(runnerAgy).toBeInstanceOf(AntigravityRunner);
   });
 
-  it("crearRunner lanza error explícito con ejecutor opencode (B1)", () => {
+  it("crearRunner instancia OpenCodeRunner con ejecutor opencode (Hito 16)", () => {
     const entorno = entornoReal();
     const configOpencode = parseBatutaConfigYaml(
       [
         "proyecto: .",
         "ejecutor: opencode",
+        "variables_modelo: [OPENAI_API_KEY]",
         "gates:",
         "  - { nombre: ok, comando: 'node -v', timeout_seg: 10 }",
       ].join("\n"),
     );
-    expect(() => crearRunner(entorno, configOpencode)).toThrow(/no soportado/);
+    expect(crearRunner(entorno, configOpencode)).toBeInstanceOf(OpenCodeRunner);
   });
 
   it("parsearModelosAgy extrae identificadores de modelo ignorando lineas de carga", () => {
@@ -616,7 +618,7 @@ describe("manejadores de la CLI", () => {
     expect(h?.detalle).toContain("modelo-inexistente-xyz");
   });
 
-  it("preflight con runner opencode devuelve error explícito (B1)", async () => {
+  it("preflight con runner opencode verifica versión y exige variables_modelo (Hito 16)", async () => {
     const { repoDir, limpiar } = await crearRepoDesechable();
     limpiezas.push(limpiar);
     const configPath = join(repoDir, "batuta.yaml");
@@ -625,20 +627,36 @@ describe("manejadores de la CLI", () => {
       [
         "proyecto: .",
         "ejecutor: opencode",
+        "runner:",
+        "  tipo: opencode",
+        "  bin_path: opencode.exe",
         "gates:",
         "  - { nombre: ok, comando: 'node -v', timeout_seg: 10 }",
       ].join("\n"),
       "utf8",
     );
     await confirmarTodo(repoDir);
-    const { chequeos } = await ejecutarChequeos(entornoReal(), {
+    const entornoBase = entornoReal();
+    const ejecutorSim: EjecutorComandos = {
+      ejecutar: (cmd, opts) => entornoBase.ejecutor.ejecutar(cmd, opts),
+      ejecutarArgs: async (bin, args, opts) => {
+        if (bin.includes("opencode")) {
+          return { codigoSalida: 0, salidaEstandar: "opencode v2.3.0\n", salidaError: "", duracionMs: 5, timeoutVencido: false };
+        }
+        return entornoBase.ejecutor.ejecutarArgs(bin, args, opts);
+      },
+    };
+    const { chequeos } = await ejecutarChequeos({ ...entornoBase, ejecutor: ejecutorSim }, {
       repoDir,
       configPath,
       simulado: false,
     });
     const h = chequeos.find((c) => c.nombre === "herramienta");
-    expect(h?.estado).toBe("error");
-    expect(h?.detalle).toMatch(/opencode.*no soportado/);
+    const v = chequeos.find((c) => c.nombre === "variables");
+    expect(h?.estado).toBe("correcto");
+    expect(h?.detalle).toContain("opencode v2.3.0");
+    expect(v?.estado).toBe("error");
+    expect(v?.detalle).toMatch(/variables_modelo/);
   });
 
   it("status muestra reinicio estimado cuando hay pausa por cuota (G-03)", async () => {

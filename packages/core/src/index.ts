@@ -492,6 +492,14 @@ export type {
   UsoAgente,
 } from "./agentRunner.js";
 export {
+  construirInvocacionOpenCode,
+  OpenCodeRunner,
+  parsearSalidaOpenCode,
+  resolverEjecutableOpenCode,
+  verificarPreflightOpenCode,
+} from "./openCodeRunner.js";
+export type { InvocacionOpenCodeParams } from "./openCodeRunner.js";
+export {
   resolverDentro,
   sanitizarTaskIdParaArchivo,
 } from "./rutasSeguras.js";
