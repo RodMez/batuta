@@ -80,6 +80,7 @@ async function ejecutarUnRevisor(params: {
   config: BatutaConfig;
   progreso: ProgresoMotor;
   rol: ReviewerRole;
+  ronda: number;
   spec: string;
   reglasRepo: string;
   archivosEtiquetados: string[];
@@ -88,7 +89,7 @@ async function ejecutarUnRevisor(params: {
   | { tipo: "ok"; registro: ResultadoRevisorPersistido }
   | { tipo: "pausa"; retorno: ResultadoMotor }
 > {
-  const { deps, dirBatuta, runId, config, progreso, rol, spec, reglasRepo, archivosEtiquetados, diffSano } = params;
+  const { deps, dirBatuta, runId, config, progreso, rol, ronda, spec, reglasRepo, archivosEtiquetados, diffSano } = params;
   const worktree = progreso.worktree!;
   const decision = seleccionarModelo({ rol, intento: 1, config });
   const capacidades = deps.runner.capacidades;
@@ -99,7 +100,7 @@ async function ejecutarUnRevisor(params: {
     capacidades?.usaTimeoutRunner === true && config.runner?.timeout_seg !== undefined
       ? config.runner.timeout_seg * 1000
       : config.limites.timeout_comando_seg * 1000;
-  const taskId = `REV-R1-${rol}`;
+  const taskId = `REV-R${ronda}-${rol}`;
   const cubeta = {
     id: taskId,
     intentos: 0,
@@ -209,6 +210,7 @@ async function ejecutarUnRevisor(params: {
           motivoFallo: resultado.motivoFallo,
           resetTime: resultado.resetTime ?? null,
           bucketIds: resultado.bucketsBajoUmbral ?? [],
+          ronda,
         }),
       };
     }
@@ -286,14 +288,19 @@ export async function ejecutarRevision(
   }
   const worktree = progreso.worktree;
   if (!progreso.revision || progreso.revision.commitRevisado !== worktree.ultimoCommit) {
+    const siguienteRonda =
+      progreso.revision?.rondaCompletada === true
+        ? progreso.revision.ronda + 1
+        : (progreso.revision?.ronda ?? 1);
     progreso.revision = {
       gatesFinalesClave: progreso.revision?.gatesFinalesClave,
-      ronda: 1, commitRevisado: worktree.ultimoCommit,
+      ronda: siguienteRonda, commitRevisado: worktree.ultimoCommit,
       rondaCompletada: false, resultados: [],
     };
     await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
   }
   const revision = progreso.revision;
+  const ronda = revision.ronda;
   if (revision.rondaCompletada) {
     return { resultado: "completada", revision, usoRonda: calcularUsoRonda(revision.resultados) };
   }
@@ -323,15 +330,16 @@ export async function ejecutarRevision(
       await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
       continue;
     }
-    const resRevisor = await ejecutarUnRevisor({ deps, dirBatuta, runId, config, progreso, rol, spec, reglasRepo, archivosEtiquetados, diffSano });
+    const resRevisor = await ejecutarUnRevisor({ deps, dirBatuta, runId, config, progreso, rol, ronda, spec, reglasRepo, archivosEtiquetados, diffSano });
     if (resRevisor.tipo === "pausa") return { resultado: "pausa", retorno: resRevisor.retorno };
     revision.resultados.push(resRevisor.registro);
     await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
   }
 
+  const nombreInforme = `revision-ronda-${ronda}.json`;
   const veredictos = revision.resultados.filter((r) => r.estado === "completado" && r.veredictoEfectivo !== undefined).map((r) => r.veredictoEfectivo!);
   revision.veredictoConsolidado = consolidarVeredictoRonda(veredictos);
-  revision.informeRuta = "reports/revision-ronda-1.json";
+  revision.informeRuta = `reports/${nombreInforme}`;
   revision.rondaCompletada = true;
 
   const carpetaInformes = dirInformes(dirBatuta, runId);
@@ -342,7 +350,7 @@ export async function ejecutarRevision(
     conteosPorSeveridad: contarHallazgosPorSeveridad(revision.resultados),
     resultados: revision.resultados,
   };
-  await deps.fs.escribirArchivo(resolverDentro(carpetaInformes, "revision-ronda-1.json"), `${JSON.stringify(informe, null, 2)}\n`);
+  await deps.fs.escribirArchivo(resolverDentro(carpetaInformes, nombreInforme), `${JSON.stringify(informe, null, 2)}\n`);
   await guardarProgreso(deps.fs, dirBatuta, runId, progreso);
   return { resultado: "completada", revision, usoRonda: calcularUsoRonda(revision.resultados) };
 }
