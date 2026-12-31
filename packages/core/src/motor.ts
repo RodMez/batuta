@@ -432,6 +432,9 @@ export class MotorFlujo {
           if (salida) return salida;
           break;
         }
+        case "ejecutar-correccion": {
+          throw new Error(`Paso ejecutar-correccion pendiente de conectar en ${runId}`);
+        }
         case "generar-cierre": {
           const configEfectiva = await this.resolverConfigConEntorno(
             config,

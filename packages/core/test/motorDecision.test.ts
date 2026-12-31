@@ -132,4 +132,34 @@ describe("siguientePaso (pauta del planificador)", () => {
     });
     expect(siguientePaso(estado("FINALIZE"), p, sinH3)).toEqual({ paso: "generar-cierre" });
   });
+
+  it("Hito 12b: prioriza ejecutar-correccion cuando hay correccionPendiente en estados activos", () => {
+    const config = configBase();
+    const conCorreccion = progresoBase({
+      subtareaIndice: 2,
+      totalSubtareas: 2,
+      correccionPendiente: {
+        subtarea: {
+          id: "REV-FIX-1",
+          titulo: "Corregir hallazgos de revisión ronda 1",
+          archivos: ["src/a.ts"],
+          criterios: ["Resolver hallazgos critica/alta"],
+          complejidad: "media",
+        },
+        rondaOrigen: 1,
+        commitPreFix: "abc1234",
+        informeOrigen: "reports/revision-ronda-1.json",
+        feedback: "[critica] src/a.ts:1 — bug",
+      },
+    });
+    for (const st of ["CHECKPOINT", "IMPLEMENT", "VERIFY", "RETRY", "DEBUG"] as const) {
+      expect(siguientePaso(estado(st), conCorreccion, config)).toEqual({
+        paso: "ejecutar-correccion",
+      });
+    }
+    expect(siguientePaso(estado("FINALIZE"), conCorreccion, config)).toEqual({
+      paso: "solicitar-aprobacion",
+      puerta: "H3",
+    });
+  });
 });

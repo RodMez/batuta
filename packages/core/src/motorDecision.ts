@@ -78,6 +78,9 @@ export function siguientePaso(
     case "DEBUG":
     case "IMPLEMENT":
     case "VERIFY": {
+      if (progreso.correccionPendiente !== undefined) {
+        return { paso: "ejecutar-correccion" };
+      }
       if (progreso.subtareaIndice < progreso.totalSubtareas) {
         return { paso: "ejecutar-subtarea", indice: progreso.subtareaIndice };
       }

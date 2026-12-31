@@ -380,7 +380,10 @@ export { ejecutarRevision } from "./motorRevision.js";
 export type { ResultadoEjecucionRevision } from "./motorRevision.js";
 export type {
   ConteoHallazgos,
+  CorreccionPendiente,
+  MotivoDetencionRevision,
   ProgresoRevision,
+  RegistroCorreccion,
   ResultadoRevisorPersistido,
 } from "./motorTipos.js";
 export {
