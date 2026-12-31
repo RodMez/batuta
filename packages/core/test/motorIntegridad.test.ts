@@ -98,7 +98,7 @@ function crearEjecutorOk(): EjecutorComandos {
 
 function crearGitMock(opciones: {
   listarCambios: () => Promise<CambioArchivo[]>;
-  confirmarSubtarea?: () => Promise<ResultadoCommitSubtarea>;
+  confirmarSubtarea?: ModuloGit["confirmarSubtarea"];
 }): ModuloGit {
   return {
     comprobacionesPrevias: async () => ({
