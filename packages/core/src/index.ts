@@ -275,6 +275,17 @@ export type {
   ParamsArgsDockerRun,
 } from "./dockerArgs.js";
 export {
+  asegurarVolumenNodeModules,
+  crearEjecutorParaGate,
+  crearEjecutorParaPreparacion,
+  EjecutorDocker,
+  verificarDockerDisponible,
+} from "./dockerRunner.js";
+export type {
+  OpcionesEjecutorDocker,
+  ResultadoVerificacionDocker,
+} from "./dockerRunner.js";
+export {
   crearPayloadGate,
   ejecutarGates,
   GateEjecutadoPayloadSchema,
