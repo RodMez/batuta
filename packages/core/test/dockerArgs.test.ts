@@ -74,6 +74,7 @@ describe("dockerArgs (Hito 18, ADR 041)", () => {
     const vol = nombreVolumenNodeModulesParaWorktree(worktree);
     expect(vol).toMatch(/^batuta-nm-[a-f0-9]{16}$/);
     expect(sanitizarNombreContenedor("..A/B!!")).toMatch(/^batuta-a-b$/);
+    expect(sanitizarNombreContenedor("batuta-a-b")).toBe("batuta-a-b");
 
     const { args } = construirArgsDockerRun({
       sandbox: { ...DEFAULT_SANDBOX_DOCKER, volumen_node_modules: true },

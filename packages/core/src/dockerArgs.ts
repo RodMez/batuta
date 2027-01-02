@@ -74,13 +74,16 @@ export function validarRutaMountDocker(ruta: string): string {
   return abs;
 }
 
-/** Genera un nombre de contenedor sanitizado con prefijo `batuta-`. */
+/** Genera un nombre de contenedor sanitizado con prefijo único `batuta-` (idempotente). */
 export function sanitizarNombreContenedor(etiqueta: string): string {
   const limpia = etiqueta
     .toLowerCase()
     .replace(/[^a-z0-9_.-]+/g, "-")
     .replace(/^[-_.]+|[-_.]+$/g, "");
-  const base = limpia.length > 0 ? limpia : randomBytes(6).toString("hex");
+  const sinPrefijo = limpia.startsWith("batuta-")
+    ? limpia.slice("batuta-".length)
+    : limpia;
+  const base = sinPrefijo.length > 0 ? sinPrefijo : randomBytes(6).toString("hex");
   return `batuta-${base}`.slice(0, 63).replace(/[-_.]+$/g, "");
 }
 

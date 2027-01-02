@@ -98,6 +98,8 @@ describe("EjecutorDocker (Hito 18, ADR 041)", () => {
       DOCKER_HOST: "unix:///var/run/docker.sock",
     });
     expect(llamadas[1]?.args).toEqual(["rm", "-f", "batuta-run1-lint"]);
+    const idxName = llamadas[0]!.args.indexOf("--name");
+    expect(llamadas[0]?.args[idxName + 1]).toBe("batuta-run1-lint");
     expect(llamadas[1]?.opciones?.entornoExtra).toEqual({
       DOCKER_HOST: "unix:///var/run/docker.sock",
     });
