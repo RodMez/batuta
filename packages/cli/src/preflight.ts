@@ -3,10 +3,13 @@ import {
   ENV_TELEGRAM_BOT_TOKEN,
   ENV_TELEGRAM_CHAT_ID,
   construirEntornoSesionAgy,
+  dockerRequeridoPorConfig,
   esPoliticaComandosPorDefecto,
   evaluarPoliticaComando,
+  resolverSandboxDocker,
   resolverTipoRunner,
   sanitizarSalidaPersistida,
+  verificarDockerDisponible,
   verificarPreflightClaudeCode,
   verificarPreflightOpenCode,
   type BatutaConfig,
@@ -424,6 +427,49 @@ export async function ejecutarChequeos(
         estado: "aviso",
         detalle: `El modelo de revisores ("${modeloRevisor}") coincide con software-engineer; se recomienda usar un modelo independiente (ver ADR 025).`,
       });
+    }
+  }
+
+  if (dockerRequeridoPorConfig(config)) {
+    const sandbox = resolverSandboxDocker(config);
+    const ver = await verificarDockerDisponible(
+      entorno.ejecutor,
+      sandbox.imagen,
+      { timeoutMs: sandbox.timeout_arranque_ms },
+    );
+    if (!ver.ok) {
+      chequeos.push({
+        nombre: "sandbox_docker",
+        estado: "error",
+        detalle: `Docker sandbox requerido pero no disponible (${ver.paso}): ${ver.detalle}.`,
+      });
+    } else {
+      const versionTexto = ver.version ? ` (daemon ${ver.version})` : "";
+      chequeos.push({
+        nombre: "sandbox_docker",
+        estado: "correcto",
+        detalle: `Docker operativo${versionTexto}; imagen "${sandbox.imagen}" disponible localmente (red gates: ${sandbox.red}).`,
+      });
+      if (sandbox.usuario === "0:0") {
+        chequeos.push({
+          nombre: "sandbox_docker_usuario",
+          estado: "aviso",
+          detalle:
+            'sandbox_docker.usuario es "0:0" (root); se recomienda un uid:gid sin privilegios (p. ej. "1000:1000").',
+        });
+      }
+      if (
+        process.platform === "win32" &&
+        !sandbox.volumen_node_modules &&
+        !sandbox.preparacion_en_docker
+      ) {
+        chequeos.push({
+          nombre: "sandbox_docker_node_modules",
+          estado: "aviso",
+          detalle:
+            "En Windows sin volumen_node_modules ni preparacion_en_docker, los binarios nativos de node_modules (p. ej. better-sqlite3) pueden ser incompatibles con el contenedor Linux.",
+        });
+      }
     }
   }
 
