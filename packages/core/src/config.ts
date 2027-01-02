@@ -67,19 +67,74 @@ export const GateFaseSchema = z.enum(GATE_FASE_VALUES);
 
 export type GateFase = z.infer<typeof GateFaseSchema>;
 
+export const GATE_AISLAMIENTO_VALUES = ["host", "docker"] as const;
+
+export const GateAislamientoSchema = z.enum(GATE_AISLAMIENTO_VALUES);
+
+export type GateAislamiento = z.infer<typeof GateAislamientoSchema>;
+
 /**
  * Gate de verificación (secciones 3.5, 7 y 18). Forma canónica de objeto
  * con nombre, comando y timeout; la lista de cadenas de la sección 7
  * se considera una abreviatura documental y no se acepta como config.
  * `fase` es opcional (ADR 028): omitida equivale a `"subtarea"` para
  * preservar el comportamiento histórico sin duplicar gates existentes.
+ * `aislamiento` es opcional (ADR 041): omitido hereda `sandbox_docker.habilitado`.
  */
 export const GateSchema = z.strictObject({
   nombre: z.string().min(1),
   comando: z.string().min(1),
   timeout_seg: z.number().positive(),
   fase: GateFaseSchema.optional(),
+  aislamiento: GateAislamientoSchema.optional(),
 });
+
+export const SANDBOX_RED_VALUES = ["none", "bridge"] as const;
+
+export const SandboxRedSchema = z.enum(SANDBOX_RED_VALUES);
+
+export type SandboxRed = z.infer<typeof SandboxRedSchema>;
+
+/**
+ * Configuración del sandbox Docker para `preparacion` y `gates` (Hito 18, ADR 041).
+ * Mantiene `version_esquema: 1` retrocompatible: es opcional y `habilitado` es `false`
+ * por defecto para no exigir Docker a proyectos que aún corren en host.
+ */
+export const SandboxDockerSchema = z.strictObject({
+  habilitado: z.boolean().default(false),
+  imagen: z
+    .string()
+    .min(1)
+    .refine((v) => !v.startsWith("-") && !/\s/.test(v), {
+      message: "La imagen Docker no puede empezar por '-' ni contener espacios.",
+    })
+    .default("node:22-bookworm-slim"),
+  red: SandboxRedSchema.default("none"),
+  solo_lectura: z.boolean().default(true),
+  tmpfs_mb: z.number().int().min(16).max(4096).default(256),
+  tmpfs_noexec: z.boolean().default(false),
+  memoria_mb: z.number().int().min(128).default(2048),
+  cpus: z
+    .string()
+    .regex(/^\d+(\.\d+)?$/, "cpus debe ser un número positivo (ej. \"2\" o \"1.5\")")
+    .refine((v) => Number(v) > 0, {
+      message: "cpus debe ser mayor que 0.",
+    })
+    .default("2"),
+  pids_limit: z.number().int().min(32).default(256),
+  usuario: z
+    .string()
+    .regex(/^\d+:\d+$/, "usuario debe tener formato numerico uid:gid (ej. \"1000:1000\")")
+    .default("1000:1000"),
+  volumen_node_modules: z.boolean().default(false),
+  preparacion_en_docker: z.boolean().default(false),
+  red_preparacion: SandboxRedSchema.default("bridge"),
+  timeout_arranque_ms: z.number().int().min(1000).default(15_000),
+});
+
+export type SandboxDocker = z.infer<typeof SandboxDockerSchema>;
+
+export const DEFAULT_SANDBOX_DOCKER: SandboxDocker = SandboxDockerSchema.parse({});
 
 export const NIVEL_COMANDO_VALUES = [
   "permitir",
@@ -340,6 +395,7 @@ export const BatutaConfigSchema = z
     notificaciones: NotificacionesSchema.default(DEFAULT_NOTIFICACIONES),
     revision: RevisionConfigSchema.optional(),
     scout: ScoutConfigSchema.optional(),
+    sandbox_docker: SandboxDockerSchema.optional(),
   })
   .superRefine((config, ctx) => {
     const vistos = new Map<string, number>();
@@ -460,4 +516,38 @@ export function seleccionarGatesPorFase(
 /** Indica si la configuración no ejecuta ningún gate por subtarea (todos `"final"`). */
 export function sinGatesDeSubtarea(gates: readonly Gate[]): boolean {
   return seleccionarGatesPorFase(gates, "subtarea").length === 0;
+}
+
+/** Resuelve la configuración efectiva de `sandbox_docker` aplicando sus defaults. */
+export function resolverSandboxDocker(
+  config: Pick<BatutaConfig, "sandbox_docker">,
+): SandboxDocker {
+  return config.sandbox_docker ?? DEFAULT_SANDBOX_DOCKER;
+}
+
+/**
+ * Resuelve el aislamiento efectivo de un gate (`host` o `docker`):
+ * un `gate.aislamiento` explícito prevalece sobre `sandbox_docker.habilitado`.
+ */
+export function resolverAislamientoGate(
+  gate: Gate,
+  config: Pick<BatutaConfig, "sandbox_docker">,
+): GateAislamiento {
+  if (gate.aislamiento !== undefined) {
+    return gate.aislamiento;
+  }
+  return config.sandbox_docker?.habilitado === true ? "docker" : "host";
+}
+
+/** Indica si la configuración requiere un daemon Docker operativo (`fail-closed`). */
+export function dockerRequeridoPorConfig(
+  config: Pick<BatutaConfig, "sandbox_docker" | "gates">,
+): boolean {
+  if (config.sandbox_docker?.habilitado === true) {
+    return true;
+  }
+  if (config.sandbox_docker?.preparacion_en_docker === true) {
+    return true;
+  }
+  return config.gates.some((gate) => gate.aislamiento === "docker");
 }

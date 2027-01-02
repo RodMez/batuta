@@ -4,9 +4,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BatutaConfigSchema,
+  DEFAULT_SANDBOX_DOCKER,
+  dockerRequeridoPorConfig,
   loadBatutaConfig,
   parseBatutaConfig,
   parseBatutaConfigYaml,
+  resolverAislamientoGate,
+  resolverSandboxDocker,
   resolverTipoRunner,
   seleccionarGatesPorFase,
   sinGatesDeSubtarea,
@@ -398,5 +402,103 @@ describe("configuración (CA-1, CA-2, CA-3)", () => {
         revision: { habilitada: true, al_agotar_rondas: "reintentar" },
       }),
     ).toThrow(/al_agotar_rondas/i);
+  });
+
+  it("Hito 18: sandbox_docker y gate.aislamiento son opcionales, aplican defaults seguros y rechazan valores invalidos", () => {
+    const sinDocker = parseBatutaConfig(baseValida());
+    expect(sinDocker.sandbox_docker).toBeUndefined();
+    expect(dockerRequeridoPorConfig(sinDocker)).toBe(false);
+    expect(resolverSandboxDocker(sinDocker)).toEqual(DEFAULT_SANDBOX_DOCKER);
+    expect(resolverAislamientoGate(sinDocker.gates[0]!, sinDocker)).toBe("host");
+
+    const habilitado = parseBatutaConfig({
+      ...baseValida(),
+      sandbox_docker: { habilitado: true },
+      gates: [
+        { nombre: "lint", comando: "npm run lint", timeout_seg: 60 },
+        {
+          nombre: "local",
+          comando: "npm run check",
+          timeout_seg: 60,
+          aislamiento: "host",
+        },
+      ],
+    });
+    expect(dockerRequeridoPorConfig(habilitado)).toBe(true);
+    expect(habilitado.sandbox_docker?.imagen).toBe("node:22-bookworm-slim");
+    expect(habilitado.sandbox_docker?.red).toBe("none");
+    expect(habilitado.sandbox_docker?.solo_lectura).toBe(true);
+    expect(habilitado.sandbox_docker?.usuario).toBe("1000:1000");
+    expect(habilitado.sandbox_docker?.tmpfs_noexec).toBe(false);
+    expect(habilitado.sandbox_docker?.preparacion_en_docker).toBe(false);
+    expect(habilitado.sandbox_docker?.red_preparacion).toBe("bridge");
+    expect(resolverAislamientoGate(habilitado.gates[0]!, habilitado)).toBe("docker");
+    expect(resolverAislamientoGate(habilitado.gates[1]!, habilitado)).toBe("host");
+
+    const soloUnGateDocker = parseBatutaConfig({
+      ...baseValida(),
+      gates: [
+        {
+          nombre: "lint",
+          comando: "npm run lint",
+          timeout_seg: 60,
+          aislamiento: "docker",
+        },
+      ],
+    });
+    expect(dockerRequeridoPorConfig(soloUnGateDocker)).toBe(true);
+    expect(resolverAislamientoGate(soloUnGateDocker.gates[0]!, soloUnGateDocker)).toBe(
+      "docker",
+    );
+
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        sandbox_docker: { habilitado: true, imagen: "--privileged" },
+      }),
+    ).toThrow(/imagen/i);
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        sandbox_docker: { habilitado: true, imagen: "node:22 evil" },
+      }),
+    ).toThrow(/imagen/i);
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        sandbox_docker: { habilitado: true, usuario: "root" },
+      }),
+    ).toThrow(/usuario/i);
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        sandbox_docker: { habilitado: true, cpus: "0" },
+      }),
+    ).toThrow(/cpus/i);
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        sandbox_docker: { habilitado: true, red: "host" },
+      }),
+    ).toThrow(/red/i);
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        sandbox_docker: { habilitado: true, opcion_desconocida: true },
+      }),
+    ).toThrow(/opcion_desconocida/i);
+    expect(() =>
+      parseBatutaConfig({
+        ...baseValida(),
+        gates: [
+          {
+            nombre: "lint",
+            comando: "npm run lint",
+            timeout_seg: 60,
+            aislamiento: "podman",
+          },
+        ],
+      }),
+    ).toThrow(/aislamiento/i);
   });
 });
