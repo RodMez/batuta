@@ -1034,5 +1034,99 @@ describe("manejadores de la CLI", () => {
     });
     expect(chequeosDistintos.find((c) => c.nombre === "revisores")).toBeUndefined();
   });
+
+  it("Hito 18: preflight valida daemon e imagen Docker en modo fail-closed solo cuando la config lo requiere", async () => {
+    const { repoDir, limpiar } = await crearRepoDesechable();
+    limpiezas.push(limpiar);
+    const configPath = join(repoDir, "batuta.yaml");
+    const real = entornoReal();
+    const crearEjecutorMock = (daemonOk: boolean, imagenOk: boolean) => ({
+      ejecutar: real.ejecutor.ejecutar.bind(real.ejecutor),
+      ejecutarArgs: async (
+        bin: string,
+        args: readonly string[],
+        opciones?: Parameters<typeof real.ejecutor.ejecutarArgs>[2],
+      ) => {
+        if (bin !== "docker") {
+          return real.ejecutor.ejecutarArgs(bin, args, opciones);
+        }
+        if (args[0] === "info") {
+          return {
+            codigoSalida: daemonOk ? 0 : 1,
+            salidaEstandar: daemonOk ? "29.4.0\n" : "",
+            salidaError: daemonOk ? "" : "daemon apagado",
+            duracionMs: 1,
+            timeoutVencido: false,
+          };
+        }
+        return {
+          codigoSalida: imagenOk ? 0 : 1,
+          salidaEstandar: imagenOk ? "sha256:abc\n" : "",
+          salidaError: imagenOk ? "" : "No such image",
+          duracionMs: 1,
+          timeoutVencido: false,
+        };
+      },
+    });
+
+    await writeFile(
+      configPath,
+      [
+        "version_esquema: 1",
+        "proyecto: demo",
+        "sandbox_docker:",
+        "  habilitado: true",
+        "  imagen: node:22-bookworm-slim",
+        "  usuario: '0:0'",
+        "gates:",
+        '  - { nombre: ok, comando: "node -e process.exit(0)", timeout_seg: 10 }',
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+
+    const falloDaemon = await ejecutarChequeos(
+      { ...real, ejecutor: crearEjecutorMock(false, false) },
+      { repoDir, configPath, simulado: true },
+    );
+    expect(falloDaemon.chequeos.find((c) => c.nombre === "sandbox_docker")?.estado).toBe(
+      "error",
+    );
+
+    const okDocker = await ejecutarChequeos(
+      { ...real, ejecutor: crearEjecutorMock(true, true) },
+      { repoDir, configPath, simulado: true },
+    );
+    expect(okDocker.chequeos.find((c) => c.nombre === "sandbox_docker")?.estado).toBe(
+      "correcto",
+    );
+    expect(
+      okDocker.chequeos.find((c) => c.nombre === "sandbox_docker_usuario")?.estado,
+    ).toBe("aviso");
+    if (process.platform === "win32") {
+      expect(
+        okDocker.chequeos.find((c) => c.nombre === "sandbox_docker_node_modules")
+          ?.estado,
+      ).toBe("aviso");
+    }
+
+    await writeFile(
+      configPath,
+      [
+        "version_esquema: 1",
+        "proyecto: demo",
+        "gates:",
+        '  - { nombre: ok, comando: "node -e process.exit(0)", timeout_seg: 10 }',
+      ].join("\n"),
+      "utf8",
+    );
+    await confirmarTodo(repoDir);
+
+    const sinDocker = await ejecutarChequeos(
+      { ...real, ejecutor: crearEjecutorMock(false, false) },
+      { repoDir, configPath, simulado: true },
+    );
+    expect(sinDocker.chequeos.find((c) => c.nombre === "sandbox_docker")).toBeUndefined();
+  });
 });
 

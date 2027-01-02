@@ -6,7 +6,11 @@ import type { AgentInput } from "./agentContract.js";
 import type { AgentCallContext } from "./agentRunner.js";
 import { calcularCostoEstimado } from "./agentRunner.js";
 import type { BatutaConfig } from "./config.js";
-import { seleccionarGatesPorFase } from "./config.js";
+import { resolverAislamientoGate, seleccionarGatesPorFase } from "./config.js";
+import {
+  crearEjecutorParaGate,
+  verificarYAsegurarDocker,
+} from "./dockerRunner.js";
 import type { CambioArchivo } from "./diffPolicy.js";
 import { evaluarDiff, normalizarRutaDiff } from "./diffPolicy.js";
 import type { ResultadoGate } from "./gatesRunner.js";
@@ -855,8 +859,38 @@ export async function evaluarExito(
 
   const gatesSubtarea = seleccionarGatesPorFase(config.gates, "subtarea");
   if (gatesSubtarea.length > 0) {
+    const usaDocker = gatesSubtarea.some(
+      (g) => resolverAislamientoGate(g, config) === "docker",
+    );
+    if (usaDocker) {
+      const checkDocker = await verificarYAsegurarDocker(
+        config,
+        deps.ejecutor,
+        progreso.worktree.ruta,
+      );
+      if (!checkDocker.ok) {
+        return fallarEjecucion(
+          deps,
+          dirBatuta,
+          runId,
+          progreso,
+          checkDocker.motivo,
+        );
+      }
+    }
     const informe = await ejecutarGates(gatesSubtarea, progreso.worktree.ruta, {
       ejecutor: deps.ejecutor,
+      ...(usaDocker
+        ? {
+            resolverEjecutor: (gate) =>
+              crearEjecutorParaGate(
+                config,
+                gate,
+                deps.ejecutor,
+                progreso.worktree!.ruta,
+              ),
+          }
+        : {}),
       entornoExtra: config.entorno_gates,
       politicaComandos: config.politica_comandos,
       alRegistrarComando: async (ev) => {

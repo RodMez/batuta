@@ -20,6 +20,7 @@ export const ResultadoGateSchema = z.strictObject({
   salida_error: z.string(),
   bytes_descartados_stdout: z.number().min(0).optional(),
   bytes_descartados_stderr: z.number().min(0).optional(),
+  aislamiento: z.enum(["host", "docker"]).optional(),
 });
 
 export type ResultadoGate = z.infer<typeof ResultadoGateSchema>;
@@ -58,6 +59,7 @@ export const GateEjecutadoPayloadSchema = z
     salida_error: z.string().optional(),
     bytes_descartados_stdout: z.number().min(0).optional(),
     bytes_descartados_stderr: z.number().min(0).optional(),
+    aislamiento: z.enum(["host", "docker"]).optional(),
     gates_omitidos: z.array(GateOmitidoSchema).optional(),
   })
   .catchall(z.unknown());
@@ -87,6 +89,7 @@ export function crearPayloadGate(
     salida_error: resultado.salida_error,
     bytes_descartados_stdout: resultado.bytes_descartados_stdout,
     bytes_descartados_stderr: resultado.bytes_descartados_stderr,
+    ...(resultado.aislamiento ? { aislamiento: resultado.aislamiento } : {}),
     ...(incluirOmitidos ? { gates_omitidos: [...gatesOmitidos] } : {}),
   });
 }
@@ -94,6 +97,10 @@ export function crearPayloadGate(
 /** Opciones de ejecución de gates. */
 export interface OpcionesEjecucionGates {
   ejecutor?: EjecutorComandos;
+  resolverEjecutor?: (gate: Gate) => {
+    ejecutor: EjecutorComandos;
+    aislamiento: "host" | "docker";
+  };
   entornoExtra?: Record<string, string>;
   continuarTrasFallo?: boolean;
   limiteSalidaBytes?: number;
@@ -123,6 +130,9 @@ export async function ejecutarGates(
 
   for (let i = 0; i < gates.length; i += 1) {
     const gate = gates[i]!;
+    const resuelto = opciones?.resolverEjecutor
+      ? opciones.resolverEjecutor(gate)
+      : { ejecutor, aislamiento: undefined };
     if (opciones?.politicaComandos) {
       const evaluacion = evaluarPoliticaComando(
         gate.comando,
@@ -142,6 +152,7 @@ export async function ejecutarGates(
                 `Comando bloqueado por politica_comandos (riesgo=${evaluacion.riesgo}, accion=pedir_confirmacion): ${evaluacion.motivo}`,
               )
             : `Comando bloqueado por politica_comandos (riesgo=${evaluacion.riesgo}, accion=pedir_confirmacion): ${evaluacion.motivo}`,
+          ...(resuelto.aislamiento ? { aislamiento: resuelto.aislamiento } : {}),
         };
         ResultadoGateSchema.parse(resultadoBloqueado);
         resultados.push(resultadoBloqueado);
@@ -164,7 +175,7 @@ export async function ejecutarGates(
         });
       }
     }
-    const res = await ejecutor.ejecutar(gate.comando, {
+    const res = await resuelto.ejecutor.ejecutar(gate.comando, {
       cwd: directorio,
       timeoutMs: gate.timeout_seg * 1000,
       entornoExtra: opciones?.entornoExtra,
@@ -188,6 +199,7 @@ export async function ejecutarGates(
         : res.salidaError,
       bytes_descartados_stdout: res.bytesDescartadosStdout,
       bytes_descartados_stderr: res.bytesDescartadosStderr,
+      ...(resuelto.aislamiento ? { aislamiento: resuelto.aislamiento } : {}),
     };
 
     // Validar cada resultado individual

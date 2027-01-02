@@ -1,4 +1,12 @@
-import { seleccionarGatesPorFase, type BatutaConfig } from "./config.js";
+import {
+  resolverAislamientoGate,
+  seleccionarGatesPorFase,
+  type BatutaConfig,
+} from "./config.js";
+import {
+  crearEjecutorParaGate,
+  verificarYAsegurarDocker,
+} from "./dockerRunner.js";
 import { normalizarRutaDiff, type CambioArchivo } from "./diffPolicy.js";
 import { crearPayloadGate, ejecutarGates, type ResultadoGate } from "./gatesRunner.js";
 import { recortarInformeFallo } from "./informeFallo.js";
@@ -37,8 +45,41 @@ async function ejecutarGatesFinales(
   const gatesFinales = seleccionarGatesPorFase(config.gates, "final");
   if (gatesFinales.length === 0 || !progreso.worktree) return null;
 
+  const usaDocker = gatesFinales.some(
+    (g) => resolverAislamientoGate(g, config) === "docker",
+  );
+  if (usaDocker) {
+    const checkDocker = await verificarYAsegurarDocker(
+      config,
+      deps.ejecutor,
+      progreso.worktree.ruta,
+    );
+    if (!checkDocker.ok) {
+      return fallarEjecucion(
+        deps,
+        dirBatuta,
+        runId,
+        progreso,
+        `${checkDocker.motivo}\nCommits acumulados preservados en el worktree:\n${listarCommitsAcumulados(progreso)}`,
+        undefined,
+        { revertirWorktree: false },
+      );
+    }
+  }
+
   const informe = await ejecutarGates(gatesFinales, progreso.worktree.ruta, {
     ejecutor: deps.ejecutor,
+    ...(usaDocker
+      ? {
+          resolverEjecutor: (gate) =>
+            crearEjecutorParaGate(
+              config,
+              gate,
+              deps.ejecutor,
+              progreso.worktree!.ruta,
+            ),
+        }
+      : {}),
     entornoExtra: config.entorno_gates,
     politicaComandos: config.politica_comandos,
     alRegistrarComando: async (ev) => {

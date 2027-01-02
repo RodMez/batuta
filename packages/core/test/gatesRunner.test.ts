@@ -212,4 +212,24 @@ describe("ejecutarGates (CA-7)", () => {
     expect(g.salida_error).not.toContain(secreto);
     expect(g.salida_error).toContain("[REDACTADO]");
   });
+
+  it("enruta por gate con resolverEjecutor y propaga aislamiento al payload (Hito 18)", async () => {
+    const hostExec = new EjecutorMock({ "echo h": { salidaEstandar: "host" } });
+    const dockerExec = new EjecutorMock({ "echo d": { salidaEstandar: "docker" } });
+    const gates: Gate[] = [
+      { nombre: "h", comando: "echo h", timeout_seg: 10, aislamiento: "host" },
+      { nombre: "d", comando: "echo d", timeout_seg: 10, aislamiento: "docker" },
+    ];
+    const informe = await ejecutarGates(gates, "/dir", {
+      resolverEjecutor: (gate) =>
+        gate.aislamiento === "docker"
+          ? { ejecutor: dockerExec, aislamiento: "docker" }
+          : { ejecutor: hostExec, aislamiento: "host" },
+    });
+    expect(informe.exito).toBe(true);
+    expect(hostExec.llamadas).toHaveLength(1);
+    expect(dockerExec.llamadas).toHaveLength(1);
+    expect(informe.gates.map((g) => g.aislamiento)).toEqual(["host", "docker"]);
+    expect(crearPayloadGate(informe.gates[1]!).aislamiento).toBe("docker");
+  });
 });

@@ -72,17 +72,26 @@ export {
   DEFAULT_NOTIFICACIONES,
   DEFAULT_PATRONES_BD,
   DEFAULT_POLITICA_COMANDOS,
+  DEFAULT_SANDBOX_DOCKER,
+  dockerRequeridoPorConfig,
+  GATE_AISLAMIENTO_VALUES,
   GATE_FASE_VALUES,
+  GateAislamientoSchema,
   GateFaseSchema,
   loadBatutaConfig,
   parseBatutaConfig,
   parseBatutaConfigYaml,
+  resolverAislamientoGate,
+  resolverSandboxDocker,
   resolverTipoRunner,
   REVISION_AL_AGOTAR,
   REVISION_POLITICAS,
   RevisionAlAgotarSchema,
   RevisionConfigSchema,
   RevisionPoliticaSchema,
+  SANDBOX_RED_VALUES,
+  SandboxDockerSchema,
+  SandboxRedSchema,
   ScoutConfigSchema,
   seleccionarGatesPorFase,
   sinGatesDeSubtarea,
@@ -90,11 +99,14 @@ export {
 export type {
   BatutaConfig,
   Gate,
+  GateAislamiento,
   GateFase,
   PoliticaComandos,
   RevisionAlAgotar,
   RevisionConfig,
   RevisionPolitica,
+  SandboxDocker,
+  SandboxRed,
   ScoutConfig,
 } from "./config.js";
 export {
@@ -243,6 +255,37 @@ export type {
   OpcionesEjecucionComando,
   ResultadoComando,
 } from "./commandRunner.js";
+export {
+  construirArgsDockerRun,
+  construirEntornoClienteDocker,
+  filtrarEntornoParaContenedor,
+  nombreVolumenNodeModulesParaWorktree,
+  REGEX_CPUS_DOCKER,
+  REGEX_NOMBRE_VAR_DOCKER,
+  REGEX_USUARIO_DOCKER,
+  REGEX_VOLUMEN_DOCKER,
+  sanitizarNombreContenedor,
+  validarImagenDocker,
+  validarRutaMountDocker,
+  VARIABLES_BLOQUEADAS_CONTENEDOR,
+  VARIABLES_DOCKER_CLIENTE,
+} from "./dockerArgs.js";
+export type {
+  EntornoContenedorFiltrado,
+  ParamsArgsDockerRun,
+} from "./dockerArgs.js";
+export {
+  asegurarVolumenNodeModules,
+  crearEjecutorParaGate,
+  crearEjecutorParaPreparacion,
+  EjecutorDocker,
+  verificarDockerDisponible,
+  verificarYAsegurarDocker,
+} from "./dockerRunner.js";
+export type {
+  OpcionesEjecutorDocker,
+  ResultadoVerificacionDocker,
+} from "./dockerRunner.js";
 export {
   crearPayloadGate,
   ejecutarGates,
