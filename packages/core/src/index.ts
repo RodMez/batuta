@@ -280,6 +280,7 @@ export {
   crearEjecutorParaPreparacion,
   EjecutorDocker,
   verificarDockerDisponible,
+  verificarYAsegurarDocker,
 } from "./dockerRunner.js";
 export type {
   OpcionesEjecutorDocker,

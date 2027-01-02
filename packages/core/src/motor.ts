@@ -11,6 +11,10 @@ import { dirRun } from "./runStore.js";
 import { sanitizarSalidaPersistida } from "./salidaSegura.js";
 import { evaluarPoliticaComando } from "./politicaComandos.js";
 import {
+  crearEjecutorParaPreparacion,
+  verificarYAsegurarDocker,
+} from "./dockerRunner.js";
+import {
   aprobarPuerta,
   asegurarSpecEnRepoSiCorresponde,
   limpiarWorktree,
@@ -267,6 +271,27 @@ export class MotorFlujo {
         detalle: `Faltan variables de entorno requeridas por entorno_gates: ${faltantes.join(", ")}`,
       };
     }
+    const prepDocker = crearEjecutorParaPreparacion(
+      config,
+      this.deps.ejecutor,
+      rutaWorktree,
+    );
+    if (prepDocker.aislamiento === "docker") {
+      const checkDocker = await verificarYAsegurarDocker(
+        config,
+        this.deps.ejecutor,
+        rutaWorktree,
+      );
+      if (!checkDocker.ok) {
+        const detalle = sanitizarSalidaPersistida(checkDocker.motivo);
+        await this.deps.fs.crearDir(dirInformes(dirBatuta, runId));
+        await this.deps.fs.escribirArchivo(
+          join(dirInformes(dirBatuta, runId), "preparacion.log"),
+          `docker fail-closed: ${detalle}`,
+        );
+        return { comando: "docker", codigoSalida: null, detalle };
+      }
+    }
     const lineas: string[] = [];
     for (const comando of config.preparacion) {
       const evaluacion = evaluarPoliticaComando(comando, config.politica_comandos);
@@ -294,7 +319,7 @@ export class MotorFlujo {
           },
         });
       }
-      const res = await this.deps.ejecutor.ejecutar(comando, {
+      const res = await prepDocker.ejecutor.ejecutar(comando, {
         cwd: rutaWorktree,
         timeoutMs: config.limites.timeout_preparacion_seg * 1000,
         entornoExtra: entornoResuelto,

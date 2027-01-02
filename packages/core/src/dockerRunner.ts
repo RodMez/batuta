@@ -16,6 +16,7 @@ import {
 import {
   construirArgsDockerRun,
   construirEntornoClienteDocker,
+  nombreVolumenNodeModulesParaWorktree,
   REGEX_USUARIO_DOCKER,
   REGEX_VOLUMEN_DOCKER,
   sanitizarNombreContenedor,
@@ -336,4 +337,43 @@ export function crearEjecutorParaPreparacion(
     }),
     aislamiento: "docker",
   };
+}
+
+/**
+ * Verifica daemon/imagen en modo fail-closed y prepara el volumen nombrado de
+ * `node_modules` si `volumen_node_modules` está activo (ADR 041).
+ */
+export async function verificarYAsegurarDocker(
+  config: Pick<BatutaConfig, "sandbox_docker">,
+  base: EjecutorComandos,
+  worktreePath: string,
+  envHost?: NodeJS.ProcessEnv,
+): Promise<{ ok: true } | { ok: false; motivo: string }> {
+  const sandbox = resolverSandboxDocker(config);
+  const ver = await verificarDockerDisponible(base, sandbox.imagen, {
+    timeoutMs: sandbox.timeout_arranque_ms,
+    envHost,
+  });
+  if (!ver.ok) {
+    return {
+      ok: false,
+      motivo: `Docker sandbox requerido pero no disponible (${ver.paso}): ${ver.detalle}`,
+    };
+  }
+  if (sandbox.volumen_node_modules) {
+    const vol = await asegurarVolumenNodeModules(base, {
+      imagen: sandbox.imagen,
+      nombreVolumen: nombreVolumenNodeModulesParaWorktree(worktreePath),
+      usuario: sandbox.usuario,
+      timeoutMs: sandbox.timeout_arranque_ms,
+      envHost,
+    });
+    if (!vol.ok) {
+      return {
+        ok: false,
+        motivo: `No se pudo preparar el volumen Docker de node_modules: ${vol.detalle}`,
+      };
+    }
+  }
+  return { ok: true };
 }
