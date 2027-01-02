@@ -256,6 +256,25 @@ export type {
   ResultadoComando,
 } from "./commandRunner.js";
 export {
+  construirArgsDockerRun,
+  construirEntornoClienteDocker,
+  filtrarEntornoParaContenedor,
+  nombreVolumenNodeModulesParaWorktree,
+  REGEX_CPUS_DOCKER,
+  REGEX_NOMBRE_VAR_DOCKER,
+  REGEX_USUARIO_DOCKER,
+  REGEX_VOLUMEN_DOCKER,
+  sanitizarNombreContenedor,
+  validarImagenDocker,
+  validarRutaMountDocker,
+  VARIABLES_BLOQUEADAS_CONTENEDOR,
+  VARIABLES_DOCKER_CLIENTE,
+} from "./dockerArgs.js";
+export type {
+  EntornoContenedorFiltrado,
+  ParamsArgsDockerRun,
+} from "./dockerArgs.js";
+export {
   crearPayloadGate,
   ejecutarGates,
   GateEjecutadoPayloadSchema,
